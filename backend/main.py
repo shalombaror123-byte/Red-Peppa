@@ -865,7 +865,6 @@ def gif_search(q: str = "", limit: int = 20):
     params = {
         "api_key": GIPHY_KEY,
         "limit": min(limit, 25),
-        "rating": "pg",
     }
     if q.strip():
         params["q"] = q.strip()
