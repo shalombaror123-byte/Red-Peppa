@@ -235,6 +235,17 @@ function ChatWindow({ me, chat, onBack, onCall }) {
   const [reactFor, setReactFor] = useState(null)
   const [replyTo, setReplyTo] = useState(null)
   const [seenInfo, setSeenInfo] = useState(null)
+  const [gifQuery, setGifQuery] = useState('')
+  const [gifResults, setGifResults] = useState(null)
+  const [gifFail, setGifFail] = useState(false)
+  const [recentGifs, setRecentGifs] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('rp-recent-gifs') || '[]')
+    } catch {
+      return []
+    }
+  })
+  const gifSearchTimer = useRef(null)
   const [typing, setTyping] = useState([])
   const [peerSeen, setPeerSeen] = useState(chat.last_seen || 0)
   const [callMenu, setCallMenu] = useState(false)
@@ -447,6 +458,41 @@ function ChatWindow({ me, chat, onBack, onCall }) {
     const url = window.prompt('Paste an image or GIF link')
     const trimmed = url?.trim()
     if (trimmed && /^https?:\/\//.test(trimmed)) sendImage(trimmed)
+  }
+
+  // Debounced GIF search / trending load while the GIF tab is open.
+  useEffect(() => {
+    if (!pickerOpen || pickerTab !== 'gif') return
+    clearTimeout(gifSearchTimer.current)
+    gifSearchTimer.current = setTimeout(async () => {
+      try {
+        const d = await api.gifSearch(gifQuery)
+        setGifResults(d.gifs || [])
+        setGifFail(false)
+      } catch {
+        setGifFail(true)
+      }
+    }, 350)
+    return () => clearTimeout(gifSearchTimer.current)
+  }, [pickerOpen, pickerTab, gifQuery])
+
+  const sendGifUrl = async (url) => {
+    setPickerOpen(false)
+    const rec = [url, ...recentGifs.filter((u) => u !== url)].slice(0, 12)
+    setRecentGifs(rec)
+    localStorage.setItem('rp-recent-gifs', JSON.stringify(rec))
+    try {
+      await api.sendMessage({
+        sender: me.id,
+        to: chat.id,
+        text: '',
+        kind: 'image',
+        media: url,
+      })
+      await refresh()
+    } catch (err) {
+      setError(err.message)
+    }
   }
 
   const sendGif = async (name) => {
@@ -833,27 +879,82 @@ function ChatWindow({ me, chat, onBack, onCall }) {
               </button>
             </div>
             {pickerTab === 'gif' ? (
-              <div className="emoji-grid gif-grid">
-                <button
-                  type="button"
-                  className="gif-cell link"
-                  onClick={() => {
-                    setPickerOpen(false)
-                    sendLink()
-                  }}
-                >
-                  🔗 link
-                </button>
-                {GIFS.map((g) => (
+              <div className="gif-panel">
+                <div className="gif-searchrow">
+                  <input
+                    className="gif-search"
+                    type="text"
+                    placeholder="Search GIFs…"
+                    value={gifQuery}
+                    onChange={(e) => setGifQuery(e.target.value)}
+                    autoFocus
+                  />
                   <button
-                    key={g}
                     type="button"
-                    className="gif-cell"
-                    onClick={() => sendGif(g)}
+                    className="gif-linkbtn"
+                    title="Paste a GIF link"
+                    onClick={() => {
+                      setPickerOpen(false)
+                      sendLink()
+                    }}
                   >
-                    <img src={`/gifs/${g}.gif`} alt={g} loading="lazy" />
+                    🔗
                   </button>
-                ))}
+                </div>
+                {gifFail && (
+                  <p className="gif-note">
+                    Search busy — showing the classics
+                  </p>
+                )}
+                <div className="gif-scroll">
+                  {!gifQuery && recentGifs.length > 0 && (
+                    <>
+                      <p className="gif-note">Your GIFs</p>
+                      <div className="emoji-grid gif-grid">
+                        {recentGifs.map((u) => (
+                          <button
+                            key={u}
+                            type="button"
+                            className="gif-cell"
+                            onClick={() => sendGifUrl(u)}
+                          >
+                            <img src={u} alt="" loading="lazy" />
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {gifFail ? (
+                    <div className="emoji-grid gif-grid">
+                      {GIFS.map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          className="gif-cell"
+                          onClick={() => sendGif(g)}
+                        >
+                          <img src={`/gifs/${g}.gif`} alt={g} loading="lazy" />
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="emoji-grid gif-grid">
+                      {(gifResults || []).map((g) => (
+                        <button
+                          key={g.full}
+                          type="button"
+                          className="gif-cell"
+                          onClick={() => sendGifUrl(g.full)}
+                        >
+                          <img src={g.preview} alt="" loading="lazy" />
+                        </button>
+                      ))}
+                      {gifResults && gifResults.length === 0 && (
+                        <p className="gif-note">No GIFs found</p>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="emoji-grid">

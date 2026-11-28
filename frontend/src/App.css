@@ -1265,6 +1265,57 @@ a {
   align-items: center;
 }
 
+.gif-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.gif-searchrow {
+  display: flex;
+  gap: 6px;
+  padding: 8px 8px 0;
+}
+
+.gif-search {
+  flex: 1;
+  background: rgb(255 255 255 / 8%);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: inherit;
+  padding: 7px 10px;
+  font-size: 0.9rem;
+  outline: none;
+}
+
+.gif-search:focus {
+  border-color: var(--red);
+}
+
+.gif-linkbtn {
+  background: rgb(255 255 255 / 8%);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 10px;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.gif-linkbtn:hover {
+  background: rgb(255 255 255 / 15%);
+}
+
+.gif-scroll {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.gif-note {
+  color: var(--muted);
+  font-size: 0.75rem;
+  margin: 6px 10px 0;
+}
+
 .gif-cell {
   background: none;
   border: none;

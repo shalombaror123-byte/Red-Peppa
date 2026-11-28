@@ -851,6 +851,47 @@ def react_message(message_id: str, body: ReactIn):
         return msg
 
 
+# ---------- gif search (proxied so the key isn't in the bundle) ----------
+
+GIPHY_KEY = os.environ.get(
+    "GIPHY_API_KEY", "GlVGYHkr3WSBnllca54iNt0yFbjz7L65"
+)
+
+
+@app.get("/api/gifs/search")
+def gif_search(q: str = "", limit: int = 20):
+    """Search GIPHY (or trending when no query). Returns simplified URLs."""
+    endpoint = "search" if q.strip() else "trending"
+    params = {
+        "api_key": GIPHY_KEY,
+        "limit": min(limit, 25),
+        "rating": "pg",
+    }
+    if q.strip():
+        params["q"] = q.strip()
+    try:
+        r = requests.get(
+            f"https://api.giphy.com/v1/gifs/{endpoint}",
+            params=params,
+            timeout=10,
+        )
+        r.raise_for_status()
+    except requests.RequestException:
+        raise HTTPException(status_code=502, detail="GIF search unavailable")
+    items = []
+    for g in r.json().get("data", []):
+        imgs = g.get("images", {})
+        full = imgs.get("fixed_height", {}).get("url")
+        prev = (
+            imgs.get("fixed_height_small", {}).get("url")
+            or imgs.get("preview_gif", {}).get("url")
+            or full
+        )
+        if full:
+            items.append({"full": full, "preview": prev})
+    return {"gifs": items}
+
+
 # ---------- voice calls (WebRTC signaling via polling) ----------
 
 CALL_TTL = 120  # seconds before a stale call doc is dropped

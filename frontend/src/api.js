@@ -55,6 +55,7 @@ export const api = {
     request(`/calls/${id}/candidate`, { method: 'POST', body: JSON.stringify(body) }),
   endCall: (id) => request(`/calls/${id}/end`, { method: 'POST' }),
   getCallLog: (userId) => request(`/calls/log/${userId}`),
+  gifSearch: (q) => request(`/gifs/search?q=${encodeURIComponent(q)}`),
   offer2Call: (id, body) =>
     request(`/calls/${id}/offer2`, { method: 'POST', body: JSON.stringify(body) }),
   answer2Call: (id, body) =>
