@@ -350,7 +350,18 @@ def group_messages(since: float = 0, me: str = ""):
             seen_by[me] = now_ts()
             changed = True
         seen = all(uid == m["sender"] or uid in seen_by for uid in all_ids)
-        msgs.append({**m, "sender_name": names.get(m["sender"], "?"), "seen": seen})
+        msgs.append(
+            {
+                **m,
+                "sender_name": names.get(m["sender"], "?"),
+                "seen": seen,
+                "seen_details": [
+                    {"name": names.get(uid, "?"), "ts": ts}
+                    for uid, ts in seen_by.items()
+                    if uid != m["sender"]
+                ],
+            }
+        )
     if changed:
         save_data(data)
     cutoff = now_ts() - 8
@@ -378,7 +389,16 @@ def dm_messages(other_id: str, me: str, since: float = 0):
             seen_by[me] = now_ts()
             changed = True
         msgs.append(
-            {**m, "sender_name": names.get(m["sender"], "?"), "seen": other_id in seen_by}
+            {
+                **m,
+                "sender_name": names.get(m["sender"], "?"),
+                "seen": other_id in seen_by,
+                "seen_details": [
+                    {"name": names.get(uid, "?"), "ts": ts}
+                    for uid, ts in seen_by.items()
+                    if uid != m["sender"]
+                ],
+            }
         )
     if changed:
         save_data(data)

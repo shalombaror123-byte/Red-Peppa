@@ -1697,3 +1697,38 @@ a {
 .bubble:not(.mine) .voice-dur {
   color: var(--muted);
 }
+
+.seen-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 18px 22px;
+  min-width: 240px;
+  max-width: 300px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 45%);
+  color: var(--ink);
+}
+
+.seen-card h3 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.seen-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.seen-row strong {
+  flex: 1;
+}
+
+.seen-card > .link {
+  margin-top: 8px;
+}

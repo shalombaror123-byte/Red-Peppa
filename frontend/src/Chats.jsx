@@ -234,6 +234,7 @@ function ChatWindow({ me, chat, onBack, onCall }) {
   const [editing, setEditing] = useState(null)
   const [reactFor, setReactFor] = useState(null)
   const [replyTo, setReplyTo] = useState(null)
+  const [seenInfo, setSeenInfo] = useState(null)
   const [typing, setTyping] = useState([])
   const [peerSeen, setPeerSeen] = useState(chat.last_seen || 0)
   const [callMenu, setCallMenu] = useState(false)
@@ -578,6 +579,30 @@ function ChatWindow({ me, chat, onBack, onCall }) {
         {msgMenu && (
           <div className="msg-overlay" onClick={() => setMsgMenu(null)} />
         )}
+        {seenInfo && (
+          <div className="msg-overlay" onClick={() => setSeenInfo(null)}>
+            <div className="seen-card" onClick={(e) => e.stopPropagation()}>
+              <h3>Seen by</h3>
+              {(seenInfo.seen_details || []).length === 0 ? (
+                <p className="muted">Nobody has seen it yet</p>
+              ) : (
+                (seenInfo.seen_details || []).map((d, i) => (
+                  <div key={i} className="seen-row">
+                    <span className="avatar small">
+                      {d.name[0]?.toUpperCase()}
+                    </span>
+                    <strong>{d.name}</strong>
+                    <span className="ticks seen">✓✓</span>
+                    <span className="muted small">{fmtTime(d.ts)}</span>
+                  </div>
+                ))
+              )}
+              <button className="link" onClick={() => setSeenInfo(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        )}
         {messages.map((m) => (
           <div
             key={m.id}
@@ -666,6 +691,19 @@ function ChatWindow({ me, chat, onBack, onCall }) {
                             Edit
                           </button>
                         )}
+                      {m.sender === me.id && (
+                        <button
+                          className="menu-item"
+                          onClick={() => {
+                            setSeenInfo(m)
+                            setMsgMenu(null)
+                          }}
+                        >
+                          Seen by {(m.seen_details || []).length
+                            ? `(${m.seen_details.length})`
+                            : ''}
+                        </button>
+                      )}
                       {m.sender === me.id && (
                         <button
                           className="menu-item danger"

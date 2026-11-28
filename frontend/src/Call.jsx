@@ -403,8 +403,23 @@ export default function CallManager({ me, outgoing, onDone }) {
     }
   }
 
+  const shareFail = (msg) => {
+    setActive((a) => (a ? { ...a, status: msg } : a))
+    setTimeout(
+      () =>
+        setActive((a) =>
+          a?.status === msg ? { ...a, status: 'in call' } : a
+        ),
+      4000
+    )
+  }
+
   const toggleShare = async () => {
     if (!sharing) {
+      if (!videoSenderRef.current) {
+        shareFail('turn your camera on to share')
+        return
+      }
       try {
         const screen = await navigator.mediaDevices.getDisplayMedia({
           video: true,
@@ -418,8 +433,9 @@ export default function CallManager({ me, outgoing, onDone }) {
         }
         await videoSenderRef.current?.replaceTrack(track)
         setSharing(true)
-      } catch {
-        // user cancelled the picker — stay on camera
+      } catch (err) {
+        if (err?.name === 'NotAllowedError') return // user cancelled
+        shareFail('screen share not supported here')
       }
     } else {
       await videoSenderRef.current?.replaceTrack(camTrackRef.current)
