@@ -2797,3 +2797,33 @@ button.home-row:hover {
 .ai-suggest:hover {
   border-color: var(--red);
 }
+
+/* ---- AI image generation ---- */
+
+.ai-img {
+  display: block;
+  max-width: 100%;
+  border-radius: 10px;
+  margin-bottom: 4px;
+}
+
+.ai-img-btn {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  font-size: 1.1rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.ai-img-btn:hover {
+  border-color: var(--red);
+}
+
+.ai-img-btn.on {
+  background: var(--red);
+  border-color: var(--red);
+}

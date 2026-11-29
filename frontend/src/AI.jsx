@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from './api'
+import { api, mediaUrl } from './api'
 import { fmtTime } from './time'
 
 const SUGGESTIONS = [
@@ -16,6 +16,7 @@ const SUGGESTIONS = [
 export default function AI({ me }) {
   const [messages, setMessages] = useState(null)
   const [text, setText] = useState('')
+  const [imgMode, setImgMode] = useState(false)
   const [thinking, setThinking] = useState(false)
   const [error, setError] = useState(null)
   const bottomRef = useRef(null)
@@ -46,15 +47,32 @@ export default function AI({ me }) {
     setError(null)
     setMessages((ms) => [
       ...(ms || []),
-      { role: 'user', content: t, ts: Date.now() / 1000 },
+      {
+        role: 'user',
+        content: imgMode ? `🎨 ${t}` : t,
+        ts: Date.now() / 1000,
+      },
     ])
     setThinking(true)
     try {
-      const d = await api.aiChat(me.id, t)
-      setMessages((ms) => [
-        ...(ms || []),
-        { role: 'assistant', content: d.reply, ts: Date.now() / 1000 },
-      ])
+      if (imgMode) {
+        const d = await api.aiImage(me.id, t)
+        setMessages((ms) => [
+          ...(ms || []),
+          {
+            role: 'assistant',
+            content: '',
+            image: d.image,
+            ts: Date.now() / 1000,
+          },
+        ])
+      } else {
+        const d = await api.aiChat(me.id, t)
+        setMessages((ms) => [
+          ...(ms || []),
+          { role: 'assistant', content: d.reply, ts: Date.now() / 1000 },
+        ])
+      }
     } catch (err) {
       setError(err.message)
       setMessages((ms) => (ms || []).slice(0, -1))
@@ -119,7 +137,16 @@ export default function AI({ me }) {
           >
             {m.role !== 'user' && <span className="avatar ai-avatar sm">🤖</span>}
             <div className={m.role === 'user' ? 'bubble mine' : 'bubble'}>
-              <div className="bubble-text ai-text">{m.content}</div>
+              {m.image && (
+                <img
+                  src={mediaUrl(m.image)}
+                  alt="AI generated"
+                  className="ai-img"
+                />
+              )}
+              {m.content && (
+                <div className="bubble-text ai-text">{m.content}</div>
+              )}
               <div className="bubble-time">{fmtTime(m.ts)}</div>
             </div>
           </div>
@@ -141,14 +168,24 @@ export default function AI({ me }) {
 
       {error && <div className="banner error">{error}</div>}
       <form className="composer" onSubmit={send}>
+        <button
+          type="button"
+          className={imgMode ? 'icon-btn ai-img-btn on' : 'icon-btn ai-img-btn'}
+          title={imgMode ? 'Image mode on — describe a picture' : 'Switch to image generation'}
+          onClick={() => setImgMode((v) => !v)}
+        >
+          🎨
+        </button>
         <input
-          placeholder="Ask Red Peppa AI…"
+          placeholder={
+            imgMode ? 'Describe a picture to draw…' : 'Ask Red Peppa AI…'
+          }
           value={text}
           onChange={(e) => setText(e.target.value)}
           autoFocus
         />
         <button className="primary" type="submit" disabled={thinking || !text.trim()}>
-          Send
+          {imgMode ? '🎨 Draw' : 'Send'}
         </button>
       </form>
     </div>

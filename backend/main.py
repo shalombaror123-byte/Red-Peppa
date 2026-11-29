@@ -1745,6 +1745,85 @@ def ai_chat(body: AIChatIn, request: Request):
     return {"reply": reply}
 
 
+AI_IMAGE_URL = "https://image.pollinations.ai/prompt"
+
+
+class AIImageIn(BaseModel):
+    user: str
+    prompt: str = Field(min_length=2, max_length=500)
+
+
+@app.post("/api/ai/image")
+def ai_image(body: AIImageIn, request: Request):
+    """Generate an image from a text prompt via the free Pollinations
+    image API. Stored as a media blob so it persists in chat history."""
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != body.user:
+            raise HTTPException(status_code=403, detail="Not your account")
+        assert_not_banned(actor)
+        rate_check(f"ai-img:{body.user}", 4, 60)
+        from urllib.parse import quote
+
+        url = (
+            f"{AI_IMAGE_URL}/{quote(body.prompt.strip())}"
+            "?width=1024&height=1024&nologo=true"
+        )
+        img = None
+        for attempt in range(3):
+            try:
+                r = requests.get(url, timeout=120)
+                if r.ok and r.content[:2] in (b"\xff\xd8", b"\x89P"):
+                    img = r.content
+                    break
+                if r.status_code == 402 and attempt < 2:
+                    # Free tier: 1 image / 45s per IP — wait out the window.
+                    m = re.search(r"Retry after (\d+)s", r.text)
+                    time.sleep(min(int(m.group(1)) + 2 if m else 45, 50))
+                    continue
+            except Exception:
+                pass
+            if attempt < 2:
+                time.sleep(2)
+        if img is None:
+            raise HTTPException(
+                status_code=502,
+                detail="Image generator is busy — try again in a moment",
+            )
+        b64 = base64.b64encode(img).decode()
+        mid = new_id()
+        blob = json.dumps(
+            {"data": f"data:image/jpeg;base64,{b64}", "name": "peppa-art.jpg"}
+        )
+        if USE_KV:
+            r = requests.post(
+                f"{KV_URL}/set/{MEDIA_PREFIX}{mid}",
+                headers={**_KV_HEADERS, "Content-Type": "application/json"},
+                data=blob,
+                timeout=15,
+            )
+            r.raise_for_status()
+        else:
+            MEDIA_DIR.mkdir(exist_ok=True)
+            (MEDIA_DIR / mid).write_text(blob)
+        history = data.setdefault("ai_chats", {}).setdefault(body.user, [])
+        history.append(
+            {"role": "user", "content": f"🎨 {body.prompt.strip()}", "ts": now_ts()}
+        )
+        history.append(
+            {
+                "role": "assistant",
+                "content": "",
+                "image": f"media:{mid}",
+                "ts": now_ts(),
+            }
+        )
+        del history[:-60]
+        save_data(data)
+    return {"image": f"media:{mid}"}
+
+
 # ---------- error monitoring ----------
 
 
