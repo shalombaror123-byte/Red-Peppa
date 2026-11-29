@@ -169,6 +169,7 @@ def auth_any(data: dict, request: Request) -> dict:
     u = next((x for x in data["users"] if x["id"] == uid), None)
     if (
         not u
+        or u.get("pending")
         or not u.get("token")
         or request.headers.get("x-token") != u["token"]
     ):
@@ -286,7 +287,12 @@ def list_users():
     data = load_data()
     return {
         "users": sorted(
-            (public_user(u) for u in data["users"]), key=lambda u: u["name"].lower()
+            (
+                public_user(u)
+                for u in data["users"]
+                if not u.get("pending")
+            ),
+            key=lambda u: u["name"].lower(),
         )
     }
 
@@ -298,6 +304,11 @@ def login(creds: LoginIn, request: Request):
     for u in data["users"]:
         if u["name"].lower() == creds.name.strip().lower():
             if hash_password(creds.password, u["pw_salt"]) == u["pw_hash"]:
+                if u.get("pending"):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Waiting for the admin to approve your account",
+                    )
                 u["last_seen"] = now_ts()
                 u.setdefault("token", secrets.token_hex(16))
                 save_data(data)
@@ -315,11 +326,6 @@ def create_user(user: UserIn, request: Request):
         if name.lower() in {n.lower() for n in data.get("blocked_names", [])}:
             raise HTTPException(
                 status_code=403, detail="That name can't be used"
-            )
-        required = data.get("signup_code", "")
-        if required and (user.code or "").strip() != required:
-            raise HTTPException(
-                status_code=403, detail="Wrong class code — ask the admin for it"
             )
         if any(u["name"].lower() == name.lower() for u in data["users"]):
             raise HTTPException(status_code=409, detail="That name is already taken")
@@ -339,11 +345,12 @@ def create_user(user: UserIn, request: Request):
             "birthday": user.birthday.strip(),
             "pw_salt": salt,
             "pw_hash": hash_password(user.password, salt),
-            "token": secrets.token_hex(16),
+            "pending": True,  # needs admin approval before logging in
+            "requested_ts": now_ts(),
         }
         data["users"].append(record)
         save_data(data)
-    return {**public_user(record), "token": record["token"]}
+    return {"pending": True, "name": name}
 
 
 @app.put("/api/users/{user_id}")
@@ -2100,6 +2107,45 @@ def block_name(body: BlockNameIn, request: Request):
             names.append(body.name.strip())
         if not body.blocked:
             names[:] = [n for n in names if n.lower() != key]
+        save_data(data)
+    return {"ok": True}
+
+
+@app.get("/api/admin/pending")
+def list_pending(request: Request):
+    data = load_data()
+    auth_admin(data, request)
+    return {
+        "pending": [
+            {"id": u["id"], "name": u["name"], "ts": u.get("requested_ts", 0)}
+            for u in data["users"]
+            if u.get("pending")
+        ]
+    }
+
+
+class PendingActIn(BaseModel):
+    action: str  # "approve" | "decline"
+
+
+@app.post("/api/admin/pending/{user_id}")
+def decide_pending(user_id: str, body: PendingActIn, request: Request):
+    with _lock:
+        data = load_data()
+        auth_admin(data, request)
+        u = next(
+            (x for x in data["users"]
+             if x["id"] == user_id and x.get("pending")),
+            None,
+        )
+        if u is None:
+            raise HTTPException(status_code=404, detail="Request not found")
+        if body.action == "approve":
+            u.pop("pending", None)
+        elif body.action == "decline":
+            data["users"].remove(u)
+        else:
+            raise HTTPException(status_code=400, detail="Bad action")
         save_data(data)
     return {"ok": True}
 

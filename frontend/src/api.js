@@ -69,6 +69,12 @@ export const api = {
     request(`/calls/${id}/candidate`, { method: 'POST', body: JSON.stringify(body) }),
   endCall: (id) => request(`/calls/${id}/end`, { method: 'POST' }),
   getCallLog: (userId) => request(`/calls/log/${userId}`),
+  getPending: () => request('/admin/pending'),
+  decidePending: (id, action) =>
+    request(`/admin/pending/${id}`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
   gifSearch: (q) => request(`/gifs/search?q=${encodeURIComponent(q)}`),
   votePoll: (id, user, option) =>
     request(`/messages/${id}/vote`, {

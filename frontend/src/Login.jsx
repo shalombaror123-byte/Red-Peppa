@@ -12,9 +12,9 @@ export default function Login({ users, error, onLogin, onRefresh, footer }) {
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
   const [birthday, setBirthday] = useState('')
-  const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState(null)
+  const [pendingName, setPendingName] = useState(null)
 
   const switchMode = (m) => {
     setMode(m)
@@ -48,15 +48,18 @@ export default function Login({ users, error, onLogin, onRefresh, footer }) {
     setBusy(true)
     setFormError(null)
     try {
-      const user = await api.addUser({
+      const res = await api.addUser({
         name: newName.trim(),
         password: newPassword,
         phone: phone.trim(),
         email: email.trim(),
         birthday: birthday.trim(),
-        code: code.trim(),
       })
-      onLogin(user)
+      if (res.pending) {
+        setPendingName(res.name)
+      } else {
+        onLogin(res)
+      }
     } catch (err) {
       setFormError(err.message)
     } finally {
@@ -74,6 +77,26 @@ export default function Login({ users, error, onLogin, onRefresh, footer }) {
         </div>
 
         <div className="login-auth">
+      {pendingName ? (
+        <div className="board-empty">
+          <div className="board-empty-icon">⏳</div>
+          <h3>Almost in, {pendingName}!</h3>
+          <p className="muted">
+            Your account was created — now it's waiting for the admin to
+            approve you. You'll be able to log in once they do.
+          </p>
+          <button
+            className="link"
+            onClick={() => {
+              setPendingName(null)
+              switchMode('login')
+            }}
+          >
+            Back to log in
+          </button>
+        </div>
+      ) : (
+      <>
       {error && (
         <div className="banner error">
           Backend unreachable: {error}{' '}
@@ -163,16 +186,13 @@ export default function Login({ users, error, onLogin, onRefresh, footer }) {
               required
             />
           </label>
-          <input
-            placeholder="Class code (ask an admin)"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-          />
           <button className="primary" type="submit" disabled={busy}>
             {busy ? 'Joining…' : 'Join the class'}
           </button>
           {formError && <div className="banner error">{formError}</div>}
         </form>
+      )}
+      </>
       )}
         </div>
       </div>

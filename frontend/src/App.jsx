@@ -7,6 +7,7 @@ import { PostBoard } from './Boards'
 import Jokes from './Jokes'
 import Birthdays from './Birthdays'
 import Reports from './Reports'
+import Requests from './Requests'
 import CallManager from './Call'
 import CallLog from './CallLog'
 import Feed from './Feed'
@@ -46,6 +47,7 @@ const TABS = [
   { id: 'calls', label: 'Calls' },
   { id: 'important', label: 'Important' },
   { id: 'reports', label: 'Reports' },
+  { id: 'requests', label: 'Requests' },
   { id: 'directory', label: 'Directory' },
   { id: 'news', label: 'News' },
   { id: 'study', label: 'Study Help' },
@@ -62,6 +64,7 @@ export default function App() {
   const [offline, setOffline] = useState(!navigator.onLine)
   const [annUnread, setAnnUnread] = useState(false)
   const [repUnread, setRepUnread] = useState(false)
+  const [reqUnread, setReqUnread] = useState(false)
   const [callsUnread, setCallsUnread] = useState(false)
   const [feedUnread, setFeedUnread] = useState(false)
   const [callPeer, setCallPeer] = useState(null)
@@ -228,7 +231,7 @@ export default function App() {
     let alive = true
     const check = async () => {
       try {
-        const [d, ann, reps, warns, clog, feed] = await Promise.all([
+        const [d, ann, reps, warns, clog, feed, pend] = await Promise.all([
           api.getChatList(me.id),
           api.getAnnouncements(),
           me.admin
@@ -237,6 +240,7 @@ export default function App() {
           api.getWarnings(me.id),
           api.getCallLog(me.id),
           api.getFeed(),
+          me.admin ? api.getPending() : Promise.resolve({ pending: [] }),
         ])
         if (!alive) return
         const map = lastMsgTs.current
@@ -288,6 +292,30 @@ export default function App() {
                 body: `${newestRep.reporter_name} reported ${newestRep.reported_name}`,
                 icon: '/pepper.png',
               })
+            }
+          }
+        }
+        const newestPend = (pend.pending || [])[0]
+        if (newestPend) {
+          const prev = map['__pend']
+          map['__pend'] = newestPend.ts
+          if (prev !== undefined && newestPend.ts > prev) {
+            playDing()
+            setReqUnread(true)
+            if (
+              !(document.visibilityState === 'visible' && document.hasFocus())
+            ) {
+              unreadChats.current.add('requests')
+              setBadge(unreadChats.current.size)
+              if (
+                'Notification' in window &&
+                Notification.permission === 'granted'
+              ) {
+                new Notification('👋 Join request', {
+                  body: `${newestPend.name} wants to join the class`,
+                  icon: '/pepper.png',
+                })
+              }
             }
           }
         }
@@ -474,7 +502,9 @@ export default function App() {
           </div>
         </div>
         <nav className="tabs">
-          {TABS.filter((t) => t.id !== 'reports' || me?.admin).map((t) => (
+          {TABS.filter(
+            (t) => (t.id !== 'reports' && t.id !== 'requests') || me?.admin
+          ).map((t) => (
             <button
               key={t.id}
               className={tab === t.id ? 'tab active' : 'tab'}
@@ -487,6 +517,10 @@ export default function App() {
                 if (t.id === 'reports') {
                   setRepUnread(false)
                   markChatRead('reports')
+                }
+                if (t.id === 'requests') {
+                  setReqUnread(false)
+                  markChatRead('requests')
                 }
                 if (t.id === 'calls') {
                   setCallsUnread(false)
@@ -503,6 +537,9 @@ export default function App() {
                 <span className="tab-dot" />
               )}
               {t.id === 'reports' && repUnread && (
+                <span className="tab-dot" />
+              )}
+              {t.id === 'requests' && reqUnread && (
                 <span className="tab-dot" />
               )}
               {t.id === 'calls' && callsUnread && <span className="tab-dot" />}
@@ -541,6 +578,7 @@ export default function App() {
         {tab === 'reports' && me.admin && (
           <Reports me={me} users={users} onRefresh={loadUsers} />
         )}
+        {tab === 'requests' && me.admin && <Requests />}
         {tab === 'directory' && (
           <Directory me={me} users={users} onRefresh={loadUsers} onMeUpdate={setMe} />
         )}

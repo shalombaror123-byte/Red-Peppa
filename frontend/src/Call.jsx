@@ -78,6 +78,8 @@ export default function CallManager({ me, outgoing, onDone }) {
   const chatBottomRef = useRef(null)
   const meterCtxRef = useRef(null)
   const meterTimerRef = useRef(null)
+  const remoteCtxRef = useRef(null)
+  const remoteSrcRef = useRef(null)
   const pollRef = useRef(null)
   const ringRef = useRef(null)
   const callIdRef = useRef(null)
@@ -95,6 +97,11 @@ export default function CallManager({ me, outgoing, onDone }) {
     meterTimerRef.current = null
     meterCtxRef.current?.close().catch(() => {})
     meterCtxRef.current = null
+    remoteSrcRef.current?.disconnect()
+    remoteSrcRef.current = null
+    remoteCtxRef.current?.close().catch(() => {})
+    remoteCtxRef.current = null
+    remoteStreamRef.current = null
     clearTimeout(connTimeoutRef.current)
     connTimeoutRef.current = null
     stopRing(ringRef)
@@ -183,18 +190,34 @@ export default function CallManager({ me, outgoing, onDone }) {
         remoteStreamRef.current = e.streams[0]
         if (remoteRef.current) {
           remoteRef.current.srcObject = e.streams[0]
-          remoteRef.current.muted = true // audio plays via <audio> below
+          remoteRef.current.muted = true // audio plays via Web Audio below
           remoteRef.current.play().catch(() => {})
         }
-        if (audioRef.current) {
-          audioRef.current.srcObject = e.streams[0]
-          // Autoplay policies can block audio with sound — if play()
-          // is rejected we show a "tap to hear" button (user gesture
-          // unlocks it).
-          audioRef.current
-            .play()
-            .then(() => setAudioBlocked(false))
+        // Route remote audio through the Web Audio API — unlike <audio>
+        // elements it ignores the iOS silent switch and isn't subject to
+        // media-element autoplay blocking (only needs ctx.resume()).
+        try {
+          if (!remoteCtxRef.current) {
+            remoteCtxRef.current = new (window.AudioContext ||
+              window.webkitAudioContext)()
+          }
+          const ctx = remoteCtxRef.current
+          remoteSrcRef.current?.disconnect()
+          remoteSrcRef.current = ctx.createMediaStreamSource(e.streams[0])
+          remoteSrcRef.current.connect(ctx.destination)
+          ctx
+            .resume()
+            .then(() => setAudioBlocked(ctx.state !== 'running'))
             .catch(() => setAudioBlocked(true))
+        } catch {
+          // fall back to the <audio> element
+          if (audioRef.current) {
+            audioRef.current.srcObject = e.streams[0]
+            audioRef.current
+              .play()
+              .then(() => setAudioBlocked(false))
+              .catch(() => setAudioBlocked(true))
+          }
         }
       }
       const onConnected = () => {
@@ -488,13 +511,21 @@ export default function CallManager({ me, outgoing, onDone }) {
       remoteRef.current.muted = true
       remoteRef.current.play().catch(() => {})
     }
-    if (audioRef.current) {
-      audioRef.current.srcObject = remoteStreamRef.current
-      audioRef.current
-        .play()
-        .then(() => setAudioBlocked(false))
-        .catch(() => setAudioBlocked(true))
+    if (remoteCtxRef.current && !remoteSrcRef.current) {
+      try {
+        remoteSrcRef.current =
+          remoteCtxRef.current.createMediaStreamSource(
+            remoteStreamRef.current
+          )
+        remoteSrcRef.current.connect(remoteCtxRef.current.destination)
+      } catch {
+        // stream source already exists
+      }
     }
+    remoteCtxRef.current
+      ?.resume()
+      .then(() => setAudioBlocked(remoteCtxRef.current.state !== 'running'))
+      .catch(() => setAudioBlocked(true))
   }, [active])
 
   // Any tap during the call retries audio playback — self-heals when a
@@ -502,10 +533,18 @@ export default function CallManager({ me, outgoing, onDone }) {
   useEffect(() => {
     if (!active) return
     const retry = () => {
-      audioRef.current
-        ?.play()
-        .then(() => setAudioBlocked(false))
-        .catch(() => {})
+      const ctx = remoteCtxRef.current
+      if (ctx) {
+        ctx
+          .resume()
+          .then(() => setAudioBlocked(ctx.state !== 'running'))
+          .catch(() => {})
+      } else {
+        audioRef.current
+          ?.play()
+          .then(() => setAudioBlocked(false))
+          .catch(() => {})
+      }
     }
     document.addEventListener('pointerdown', retry)
     return () => document.removeEventListener('pointerdown', retry)
@@ -741,12 +780,19 @@ export default function CallManager({ me, outgoing, onDone }) {
           {audioBlocked && (
             <button
               className="tap-hear"
-              onClick={() =>
-                audioRef.current
-                  ?.play()
-                  .then(() => setAudioBlocked(false))
-                  .catch(() => {})
-              }
+              onClick={() => {
+                const ctx = remoteCtxRef.current
+                if (ctx) {
+                  ctx
+                    .resume()
+                    .then(() =>
+                      setAudioBlocked(ctx.state !== 'running')
+                    )
+                    .catch(() => {})
+                } else {
+                  audioRef.current?.play().catch(() => {})
+                }
+              }}
             >
               🔊 Tap to hear
             </button>
