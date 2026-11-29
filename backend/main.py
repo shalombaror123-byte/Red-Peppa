@@ -788,12 +788,12 @@ def chat_list(user_id: str, request: Request):
                 "unread": min(unread.get(uid, 0), 99),
             }
         )
-    # Saved Messages — a chat with yourself, like WhatsApp's "You".
+    # Self-chat — a chat with yourself, like WhatsApp's "You".
     last_self = last_dm.get(user_id)
     chats.append(
         {
             "id": user_id,
-            "name": "Saved Messages",
+            "name": f"{actor['name']} (You)",
             "group": False,
             "saved": True,
             "last_text": last_self["text"] if last_self else "",
@@ -805,7 +805,7 @@ def chat_list(user_id: str, request: Request):
             "pinned": user_id in pinned,
             "muted": user_id in muted,
             "archived": user_id in archived,
-            "avatar": "",
+            "avatar": actor.get("avatar", ""),
             "unread": 0,
         }
     )
@@ -1146,7 +1146,7 @@ def search_messages(request: Request, me: str = "", q: str = ""):
             other = m["to"] if m["sender"] == me else m["sender"]
             chat_id = other
             chat_name = (
-                "Saved Messages"
+                f"{names.get(other, '?')} (You)"
                 if other == me
                 else names.get(other, "?")
             )

@@ -299,16 +299,14 @@ function ChatList({ me, onOpen, unread, openId }) {
         onClick={() => onOpen(c)}
       >
         <span
-          className={`avatar ${c.group ? 'group' : ''} ${c.saved ? 'saved' : ''}`}
+          className={`avatar ${c.group ? 'group' : ''}`}
           style={
-            !c.group && !c.saved && !c.avatar
+            !c.group && !c.avatar
               ? { background: avatarColor(c.name) }
               : undefined
           }
         >
-          {c.saved ? (
-            '⭐'
-          ) : c.avatar ? (
+          {c.avatar ? (
             <img src={mediaUrl(c.avatar)} alt="" className="avatar-img" />
           ) : c.group ? (
             '👥'
@@ -921,7 +919,7 @@ function ChatWindow({ me, chat, onBack, onCall }) {
         </span>
         <span className="chat-peer">
           <strong>{chat.name}</strong>
-          {!chat.group && (
+          {!chat.group && !chat.saved && (
             <small
               className={
                 peerSeen && Date.now() / 1000 - peerSeen < 75
@@ -933,7 +931,7 @@ function ChatWindow({ me, chat, onBack, onCall }) {
             </small>
           )}
         </span>
-        {!chat.group && onCall && (
+        {!chat.group && !chat.saved && onCall && (
           <span className="call-menu-wrap">
             <button
               className="link call-btn"
