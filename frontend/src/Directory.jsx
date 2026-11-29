@@ -113,6 +113,20 @@ function EditRow({ me, onDone, onMeUpdate }) {
 
 export default function Directory({ me, users, onRefresh, onMeUpdate }) {
   const [editing, setEditing] = useState(false)
+  const [removing, setRemoving] = useState(null)
+
+  const removeUser = async (u) => {
+    if (!window.confirm(`Delete ${u.name}'s account? They won't be able to log in.`)) return
+    setRemoving(u.id)
+    try {
+      await api.deleteUser(u.id)
+      onRefresh()
+    } catch (e) {
+      alert(e.message)
+    } finally {
+      setRemoving(null)
+    }
+  }
 
   return (
     <div className="directory">
@@ -154,6 +168,15 @@ export default function Directory({ me, users, onRefresh, onMeUpdate }) {
                 {u.id === me.id && !editing && (
                   <button className="link" onClick={() => setEditing(true)}>
                     edit
+                  </button>
+                )}
+                {me.admin && u.id !== me.id && (
+                  <button
+                    className="link danger"
+                    disabled={removing === u.id}
+                    onClick={() => removeUser(u)}
+                  >
+                    {removing === u.id ? '…' : '🗑'}
                   </button>
                 )}
               </td>
