@@ -27,6 +27,21 @@ const RTC_CONFIG = {
 }
 const RING_FRESH_SEC = 45 // ignore ringing calls older than this
 
+// Wait for ICE gathering to finish so the full candidate list rides
+// inside the SDP itself — no reliance on trickle candidates arriving
+// in time over HTTP polling (they get dropped -> stuck "connecting…").
+const gatherIce = (pc) =>
+  new Promise((resolve) => {
+    if (pc.iceGatheringState === 'complete') return resolve()
+    const t = setTimeout(resolve, 4000)
+    pc.addEventListener('icegatheringstatechange', () => {
+      if (pc.iceGatheringState === 'complete') {
+        clearTimeout(t)
+        resolve()
+      }
+    })
+  })
+
 /**
  * Video-call manager: polls the backend for incoming calls, runs the
  * WebRTC handshake (offer/answer/candidates/hand/chat are relayed through
@@ -43,6 +58,7 @@ export default function CallManager({ me, outgoing, onDone }) {
   const [handUp, setHandUp] = useState(false)
   const [remoteHand, setRemoteHand] = useState(false)
   const [callError, setCallError] = useState(null)
+  const [iceState, setIceState] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [callChat, setCallChat] = useState([])
   const [chatDraft, setChatDraft] = useState('')
@@ -94,6 +110,7 @@ export default function CallManager({ me, outgoing, onDone }) {
     setCallChat([])
     setChatDraft('')
     setCallError(null)
+    setIceState('')
     onDone?.()
   }, [onDone])
 
@@ -153,11 +170,29 @@ export default function CallManager({ me, outgoing, onDone }) {
           remoteRef.current.play().catch(() => {})
         }
       }
+      const onConnected = () => {
+        clearTimeout(connTimeoutRef.current)
+        setActive((a) => (a ? { ...a, status: 'in call' } : a))
+      }
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'connected') {
-          clearTimeout(connTimeoutRef.current)
-          setActive((a) => (a ? { ...a, status: 'in call' } : a))
+          onConnected()
         } else if (['failed', 'closed'].includes(pc.connectionState)) {
+          endCall(callIdRef.current)
+        }
+      }
+      // Older Safari doesn't fire connectionstatechange — iceConnectionState
+      // is the fallback signal that media is flowing.
+      pc.oniceconnectionstatechange = () => {
+        setIceState(pc.iceConnectionState)
+        if (
+          pc.iceConnectionState === 'connected' ||
+          pc.iceConnectionState === 'completed'
+        ) {
+          onConnected()
+        } else if (
+          ['failed', 'closed'].includes(pc.iceConnectionState)
+        ) {
           endCall(callIdRef.current)
         }
       }
@@ -308,6 +343,7 @@ export default function CallManager({ me, outgoing, onDone }) {
         streamRef.current = await getMedia(outgoing.video)
         const pc = attachPC('caller')
         await pc.setLocalDescription(await pc.createOffer())
+        await gatherIce(pc)
         const { id } = await api.startCall({
           caller: me.id,
           callee: outgoing.id,
@@ -354,6 +390,7 @@ export default function CallManager({ me, outgoing, onDone }) {
       const pc = attachPC('callee')
       await pc.setRemoteDescription(call.offer)
       await pc.setLocalDescription(await pc.createAnswer())
+      await gatherIce(pc)
       await api.answerCall(call.id, { answer: pc.localDescription })
       flushCands(call.id, 'callee')
       setActive({
@@ -584,7 +621,11 @@ export default function CallManager({ me, outgoing, onDone }) {
           )}
           <div className="call-status-line">
             {active.peerName} —{' '}
-            {active.status === 'in call' ? clock : active.status}
+            {active.status === 'in call'
+              ? clock
+              : active.status === 'connecting…' && iceState
+                ? `connecting… (${iceState})`
+                : active.status}
           </div>
           {chatOpen && (
             <div className="call-chat">
