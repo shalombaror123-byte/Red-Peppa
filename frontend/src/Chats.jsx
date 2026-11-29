@@ -369,15 +369,19 @@ function ChatList({ me, onOpen, unread, openId }) {
       </button>
       {menuFor === c.id && (
         <div className="chat-menu" onClick={(e) => e.stopPropagation()}>
-          <button onClick={() => pref(c.id, 'pinned', !c.pinned)}>
-            {c.pinned ? '📌 Unpin' : '📌 Pin to top'}
-          </button>
+          {!c.group && (
+            <button onClick={() => pref(c.id, 'pinned', !c.pinned)}>
+              {c.pinned ? '📌 Unpin' : '📌 Pin to top'}
+            </button>
+          )}
           <button onClick={() => pref(c.id, 'muted', !c.muted)}>
             {c.muted ? '🔔 Unmute' : '🔇 Mute'}
           </button>
-          <button onClick={() => pref(c.id, 'archived', !c.archived)}>
-            {c.archived ? '📤 Unarchive' : '📥 Archive'}
-          </button>
+          {!c.group && (
+            <button onClick={() => pref(c.id, 'archived', !c.archived)}>
+              {c.archived ? '📤 Unarchive' : '📥 Archive'}
+            </button>
+          )}
         </div>
       )}
     </div>

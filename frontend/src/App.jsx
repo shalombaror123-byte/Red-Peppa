@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import Login from './Login'
 import Chats from './Chats'
-import Statuses from './Statuses'
 import Directory from './Directory'
 import { PostBoard } from './Boards'
 import Jokes from './Jokes'
@@ -47,7 +46,6 @@ const TABS = [
   { id: 'calls', label: 'Calls' },
   { id: 'important', label: 'Important' },
   { id: 'reports', label: 'Reports' },
-  { id: 'status', label: 'Status' },
   { id: 'directory', label: 'Directory' },
   { id: 'news', label: 'News' },
   { id: 'study', label: 'Study Help' },
@@ -542,14 +540,6 @@ export default function App() {
         {tab === 'calls' && <CallLog me={me} onCall={setCallPeer} />}
         {tab === 'reports' && me.admin && (
           <Reports me={me} users={users} onRefresh={loadUsers} />
-        )}
-        {tab === 'status' && (
-          <Statuses
-            me={me}
-            users={users}
-            onRefresh={loadUsers}
-            onMeUpdate={setMe}
-          />
         )}
         {tab === 'directory' && (
           <Directory me={me} users={users} onRefresh={loadUsers} onMeUpdate={setMe} />

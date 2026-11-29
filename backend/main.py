@@ -833,7 +833,8 @@ def chat_list(user_id: str, request: Request):
             "unread": min(unread.get("group", 0), 99),
         },
     )
-    chats.sort(key=lambda c: (not c["pinned"], -c["last_ts"]))
+    # Class Group is always on top; then pinned chats, then most recent.
+    chats.sort(key=lambda c: (not c["group"], not c["pinned"], -c["last_ts"]))
     return {"chats": chats}
 
 
@@ -853,6 +854,10 @@ def set_chat_pref(user_id: str, body: ChatPrefIn, request: Request):
             raise HTTPException(status_code=403, detail="Not your account")
         if body.key not in ("pinned", "muted", "archived"):
             raise HTTPException(status_code=400, detail="Bad pref")
+        if body.chat == "group" and body.key == "archived" and body.on:
+            raise HTTPException(
+                status_code=400, detail="The class group can't be archived"
+            )
         if body.chat != "group":
             get_user_or_404(data, body.chat)
         u = get_user_or_404(data, user_id)
