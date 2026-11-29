@@ -7,12 +7,17 @@ import { fmtDate } from './time'
  */
 export default function Reports({ me, users = [], onRefresh }) {
   const [reports, setReports] = useState(null)
+  const [errors, setErrors] = useState([])
   const [error, setError] = useState(null)
 
   const refresh = useCallback(async () => {
     try {
-      const d = await api.getReports(me.id)
+      const [d, e] = await Promise.all([
+        api.getReports(me.id),
+        api.getErrors(),
+      ])
       setReports(d.reports.filter((r) => r.status === 'pending'))
+      setErrors(e.errors || [])
       setError(null)
     } catch (err) {
       setError(err.message)
@@ -141,6 +146,22 @@ export default function Reports({ me, users = [], onRefresh }) {
         ))}
         {bannedUsers.length === 0 && (
           <p className="muted">Nobody is banned.</p>
+        )}
+      </div>
+
+      <h2>⚠️ Server errors</h2>
+      <div className="post-list">
+        {errors.slice(0, 15).map((e, i) => (
+          <div key={i} className="post">
+            <div className="post-header">
+              <code className="muted small">{e.path}</code>
+              <span className="muted small">{fmtDate(e.ts)}</span>
+            </div>
+            <p className="muted small">{e.err}</p>
+          </div>
+        ))}
+        {errors.length === 0 && (
+          <p className="muted">No errors logged 🎉</p>
         )}
       </div>
     </div>

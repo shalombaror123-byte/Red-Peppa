@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, mediaUrl } from './api'
+import { compressImage } from './image'
 import { fmtLastSeen, fmtLastSeenShort, fmtTime } from './time'
 
 const POLL_MS = 2000
@@ -128,37 +129,13 @@ const STICKERS = [
   '🥇', '🎯', '🎲', '🎧', '📚', '✏️', '🤡', '👻', '💩', '🦄', '🐸', '🐶',
 ]
 
-// Shrink a picked image before upload: JPEG at max 900px keeps KV small.
-// GIFs pass through untouched (compressing would kill the animation).
-function compressImage(file) {
-  if (file.type === 'image/gif') {
-    return new Promise((resolve, reject) => {
-      const r = new FileReader()
-      r.onload = () => resolve(r.result)
-      r.onerror = reject
-      r.readAsDataURL(file)
-    })
-  }
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    const url = URL.createObjectURL(file)
-    img.onload = () => {
-      const scale = Math.min(1, 900 / Math.max(img.width, img.height))
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.round(img.width * scale)
-      canvas.height = Math.round(img.height * scale)
-      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
-      URL.revokeObjectURL(url)
-      resolve(canvas.toDataURL('image/jpeg', 0.75))
-    }
-    img.onerror = reject
-    img.src = url
-  })
-}
 
-function ChatList({ me, onOpen, unread }) {
+
+function ChatList({ me, onOpen, unread, openId }) {
   const [chats, setChats] = useState(null)
   const [error, setError] = useState(null)
+  const [menuFor, setMenuFor] = useState(null)
+  const [showArchived, setShowArchived] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
@@ -176,51 +153,171 @@ function ChatList({ me, onOpen, unread }) {
     return () => clearInterval(t)
   }, [refresh])
 
+  useEffect(() => {
+    if (!menuFor) return
+    const close = () => setMenuFor(null)
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [menuFor])
+
+  const pref = async (chatId, key, on) => {
+    setMenuFor(null)
+    try {
+      await api.setChatPref(me.id, chatId, key, on)
+      await refresh()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   if (error) return <div className="banner error">{error}</div>
   if (!chats) return <p className="muted">Loading…</p>
 
-  return (
-    <div className="chat-list">
-      {chats.map((c) => (
-        <button
-          key={c.id}
-          className={unread?.has(c.id) ? 'chat-item unread' : 'chat-item'}
-          onClick={() => onOpen(c)}
+  const visible = chats.filter((c) => !c.archived)
+  const archived = chats.filter((c) => c.archived)
+
+  const renderChat = (c) => (
+    <div key={c.id} className="chat-row">
+      <button
+        className={
+          'chat-item' +
+          (unread?.has(c.id) ? ' unread' : '') +
+          (openId === c.id ? ' active' : '')
+        }
+        onClick={() => onOpen(c)}
+      >
+        <span
+          className={`avatar ${c.group ? 'group' : ''}`}
+          style={
+            !c.group && !c.avatar
+              ? { background: avatarColor(c.name) }
+              : undefined
+          }
         >
-          <span className={`avatar ${c.group ? 'group' : ''}`}>
-            {c.group ? '👥' : c.name[0]?.toUpperCase()}
+          {c.avatar ? (
+            <img src={mediaUrl(c.avatar)} alt="" className="avatar-img" />
+          ) : c.group ? (
+            '👥'
+          ) : (
+            c.name[0]?.toUpperCase()
+          )}
+        </span>
+        <span className="chat-item-body">
+          <span className="chat-item-name">
+            {c.name}
+            {c.pinned && <span className="chat-flag">📌</span>}
+            {c.muted && <span className="chat-flag">🔇</span>}
+            {!c.group && c.last_seen > 0 && (
+              <small
+                className={
+                  Date.now() / 1000 - c.last_seen < 75
+                    ? 'presence online'
+                    : 'presence'
+                }
+              >
+                {' '}
+                · {fmtLastSeenShort(c.last_seen)}
+              </small>
+            )}
+            {unread?.has(c.id) && <span className="unread-dot" />}
           </span>
-          <span className="chat-item-body">
-            <span className="chat-item-name">
-              {c.name}
-              {!c.group && c.last_seen > 0 && (
-                <small
-                  className={
-                    Date.now() / 1000 - c.last_seen < 75
-                      ? 'presence online'
-                      : 'presence'
-                  }
-                >
-                  {' '}
-                  · {fmtLastSeenShort(c.last_seen)}
-                </small>
-              )}
-              {unread?.has(c.id) && <span className="unread-dot" />}
-            </span>
-            <span className="chat-item-last">
-              {c.last_mine && (
-                <span className={c.seen ? 'ticks seen' : 'ticks'}>✓✓ </span>
-              )}
-              {c.last_kind === 'image'
-                ? `📷 Photo${c.last_text ? `: ${c.last_text}` : ''}`
-                : c.last_text || 'Say hi!'}
-            </span>
+          <span className="chat-item-last">
+            {c.last_mine && (
+              <span className={c.seen ? 'ticks seen' : 'ticks'}>✓✓ </span>
+            )}
+            {c.last_kind === 'image'
+              ? `📷 Photo${c.last_text ? `: ${c.last_text}` : ''}`
+              : c.last_kind === 'audio'
+                ? '🎤 Voice message'
+                : c.last_kind === 'file'
+                  ? `📄 ${c.last_text || 'File'}`
+                  : c.last_text || 'Say hi!'}
           </span>
-          {c.last_ts > 0 && <span className="chat-item-time">{fmtTime(c.last_ts)}</span>}
-        </button>
-      ))}
+        </span>
+        {c.last_ts > 0 && (
+          <span className="chat-item-time">{fmtTime(c.last_ts)}</span>
+        )}
+      </button>
+      <button
+        type="button"
+        className="chat-menu-btn"
+        aria-label="Chat options"
+        onClick={(e) => {
+          e.stopPropagation()
+          setMenuFor(menuFor === c.id ? null : c.id)
+        }}
+      >
+        ⋮
+      </button>
+      {menuFor === c.id && (
+        <div className="chat-menu" onClick={(e) => e.stopPropagation()}>
+          <button onClick={() => pref(c.id, 'pinned', !c.pinned)}>
+            {c.pinned ? '📌 Unpin' : '📌 Pin to top'}
+          </button>
+          <button onClick={() => pref(c.id, 'muted', !c.muted)}>
+            {c.muted ? '🔔 Unmute' : '🔇 Mute'}
+          </button>
+          <button onClick={() => pref(c.id, 'archived', !c.archived)}>
+            {c.archived ? '📤 Unarchive' : '📥 Archive'}
+          </button>
+        </div>
+      )}
     </div>
   )
+
+  return (
+    <div className="chat-list">
+      {archived.length > 0 && (
+        <button
+          className="chat-item archived-row"
+          onClick={() => setShowArchived((s) => !s)}
+        >
+          <span className="avatar group">📥</span>
+          <span className="chat-item-body">
+            <span className="chat-item-name">
+              Archived{' '}
+              <small className="presence">
+                ({archived.length}) {showArchived ? '▲' : '▼'}
+              </small>
+            </span>
+          </span>
+        </button>
+      )}
+      {showArchived && archived.map(renderChat)}
+      {visible.map(renderChat)}
+    </div>
+  )
+}
+
+// Fetch a media blob and save it with its original filename.
+const downloadMedia = async (m) => {
+  const res = await fetch(mediaUrl(m.media))
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = m.file_name || 'file'
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+// Deterministic avatar color from a name — colorful initials fallback.
+const AVATAR_COLORS = [
+  '#e53935',
+  '#d81b60',
+  '#8e24aa',
+  '#5e35b1',
+  '#3949ab',
+  '#1e88e5',
+  '#00897b',
+  '#43a047',
+  '#f4511e',
+  '#6d4c41',
+]
+const avatarColor = (name) => {
+  let h = 0
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return AVATAR_COLORS[h % AVATAR_COLORS.length]
 }
 
 function ChatWindow({ me, chat, onBack, onCall }) {
@@ -348,15 +445,35 @@ function ChatWindow({ me, chat, onBack, onCall }) {
     if (!file) return
     setBusy(true)
     try {
-      const dataUrl = await compressImage(file)
-      const { id } = await api.uploadMedia(dataUrl)
-      await api.sendMessage({
-        sender: me.id,
-        to: chat.id,
-        text: text.trim(),
-        kind: 'image',
-        media: `media:${id}`,
-      })
+      if (file.type.startsWith('image/')) {
+        const dataUrl = await compressImage(file)
+        const { id } = await api.uploadMedia(dataUrl, file.name)
+        await api.sendMessage({
+          sender: me.id,
+          to: chat.id,
+          text: text.trim(),
+          kind: 'image',
+          media: `media:${id}`,
+        })
+      } else {
+        if (file.size > 2_800_000)
+          throw new Error('File too big — max ~3 MB')
+        const dataUrl = await new Promise((res, rej) => {
+          const r = new FileReader()
+          r.onload = () => res(r.result)
+          r.onerror = rej
+          r.readAsDataURL(file)
+        })
+        const { id } = await api.uploadMedia(dataUrl, file.name)
+        await api.sendMessage({
+          sender: me.id,
+          to: chat.id,
+          text: text.trim(),
+          kind: 'file',
+          media: `media:${id}`,
+          file_name: file.name,
+        })
+      }
       setText('')
       await refresh()
     } catch (err) {
@@ -566,11 +683,24 @@ function ChatWindow({ me, chat, onBack, onCall }) {
   return (
     <div className="chat-window">
       <div className="chat-header">
-        <button className="link" onClick={onBack}>
+        <button className="link back-btn" onClick={onBack}>
           ← back
         </button>
-        <span className={`avatar ${chat.group ? 'group' : ''}`}>
-          {chat.group ? '👥' : chat.name[0]?.toUpperCase()}
+        <span
+          className={`avatar ${chat.group ? 'group' : ''}`}
+          style={
+            !chat.group && !chat.avatar
+              ? { background: avatarColor(chat.name) }
+              : undefined
+          }
+        >
+          {chat.avatar ? (
+            <img src={mediaUrl(chat.avatar)} alt="" className="avatar-img" />
+          ) : chat.group ? (
+            '👥'
+          ) : (
+            chat.name[0]?.toUpperCase()
+          )}
         </span>
         <span className="chat-peer">
           <strong>{chat.name}</strong>
@@ -779,6 +909,17 @@ function ChatWindow({ me, chat, onBack, onCall }) {
               <img className="bubble-img" src={mediaUrl(m.media)} alt="photo" />
             )}
             {m.kind === 'audio' && m.media && <VoiceMsg msg={m} />}
+            {m.kind === 'file' && m.media && (
+              <button
+                type="button"
+                className="file-bubble"
+                onClick={() => downloadMedia(m)}
+              >
+                <span className="file-ico">📄</span>
+                <span className="file-name">{m.file_name || 'File'}</span>
+                <span className="file-dl">⬇</span>
+              </button>
+            )}
             {m.kind === 'sticker' ? (
               <div className="bubble-sticker">{m.text}</div>
             ) : (
@@ -1062,7 +1203,7 @@ function ChatWindow({ me, chat, onBack, onCall }) {
         <input
           ref={fileRef}
           type="file"
-          accept="image/*"
+          accept="image/*,audio/*,video/mp4,.pdf,.zip,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
           hidden
           onChange={pickFile}
         />
@@ -1084,16 +1225,27 @@ export default function Chats({ me, onChatRead, unread, onCall }) {
     onChatRead?.(c.id)
   }
 
-  if (openChat) {
-    return (
-      <ChatWindow
-        me={me}
-        chat={openChat}
-        onBack={() => setOpenChat(null)}
-        onCall={onCall}
-      />
-    )
-  }
-
-  return <ChatList me={me} onOpen={open} unread={unread} />
+  return (
+    <div className={openChat ? 'chat-split has-open' : 'chat-split'}>
+      <div className="chat-side">
+        <ChatList me={me} onOpen={open} unread={unread} openId={openChat?.id} />
+      </div>
+      <div className="chat-main">
+        {openChat ? (
+          <ChatWindow
+            me={me}
+            chat={openChat}
+            onBack={() => setOpenChat(null)}
+            onCall={onCall}
+          />
+        ) : (
+          <div className="no-chat">
+            <img src="/pepper.png" alt="" className="no-chat-logo" />
+            <h2>Red Peppa</h2>
+            <p className="muted">Pick a chat to start talking 🌶️</p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
 }

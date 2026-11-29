@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { api } from './api'
+import { useRef, useState } from 'react'
+import { api, mediaUrl } from './api'
 import PasswordInput from './PasswordInput'
 import { formatBirthdayInput } from './time'
+import { compressImage } from './image'
 
 function fmtBirthday(mmdd) {
   if (!mmdd) return '—'
@@ -18,14 +19,33 @@ function EditRow({ me, onDone, onMeUpdate }) {
   const [email, setEmail] = useState(me.email)
   const [birthday, setBirthday] = useState(me.birthday)
   const [password, setPassword] = useState('')
+  const [avatar, setAvatar] = useState(me.avatar || '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const avatarRef = useRef(null)
+
+  const pickAvatar = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy(true)
+    setError(null)
+    try {
+      const dataUrl = await compressImage(file)
+      const { id } = await api.uploadMedia(dataUrl, file.name)
+      setAvatar(`media:${id}`)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const save = async () => {
     setBusy(true)
     setError(null)
     try {
-      const updated = await api.updateUser(me.id, { phone, email, birthday, password })
+      const updated = await api.updateUser(me.id, { phone, email, birthday, password, avatar })
       onMeUpdate(updated)
       onDone()
     } catch (err) {
@@ -60,6 +80,26 @@ function EditRow({ me, onDone, onMeUpdate }) {
         value={password}
         onChange={(e) => setPassword(e.target.value)}
       />
+      <button
+        type="button"
+        className="link"
+        disabled={busy}
+        onClick={() => avatarRef.current?.click()}
+      >
+        {avatar ? '✅ Photo chosen — tap to change' : '📷 Add profile photo'}
+      </button>
+      {avatar && (
+        <span className="avatar small">
+          <img src={mediaUrl(avatar)} alt="" className="avatar-img" />
+        </span>
+      )}
+      <input
+        ref={avatarRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={pickAvatar}
+      />
       <button className="primary" disabled={busy} onClick={save}>
         {busy ? 'Saving…' : 'Save'}
       </button>
@@ -93,7 +133,13 @@ export default function Directory({ me, users, onRefresh, onMeUpdate }) {
           {users?.map((u) => (
             <tr key={u.id} className={u.id === me.id ? 'me-row' : ''}>
               <td>
-                <span className="avatar small">{u.name[0]?.toUpperCase()}</span>{' '}
+                <span className="avatar small">
+                  {u.avatar ? (
+                    <img src={mediaUrl(u.avatar)} alt="" className="avatar-img" />
+                  ) : (
+                    u.name[0]?.toUpperCase()
+                  )}
+                </span>{' '}
                 {u.name}
                 {u.id === me.id && <span className="muted"> (you)</span>}
               </td>

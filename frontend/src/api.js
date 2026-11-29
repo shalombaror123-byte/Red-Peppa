@@ -6,11 +6,25 @@ const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8002/api').r
 export const mediaUrl = (m) =>
   m.startsWith('media:') ? `${API_BASE}/media/${m.slice(6)}` : m
 
-async function request(path, options) {
+const UID_KEY = 'class-app-user-id'
+const TOKEN_KEY = 'rp-token'
+
+async function request(path, options = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
     ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'x-user-id': localStorage.getItem(UID_KEY) || '',
+      'x-token': localStorage.getItem(TOKEN_KEY) || '',
+      ...(options.headers || {}),
+    },
   })
+  if (res.status === 401) {
+    // Session token missing/stale — force re-login so it gets refreshed.
+    localStorage.removeItem(UID_KEY)
+    localStorage.removeItem(TOKEN_KEY)
+    location.reload()
+  }
   if (!res.ok) {
     let detail = `Request failed (${res.status})`
     try {
@@ -56,6 +70,12 @@ export const api = {
   endCall: (id) => request(`/calls/${id}/end`, { method: 'POST' }),
   getCallLog: (userId) => request(`/calls/log/${userId}`),
   gifSearch: (q) => request(`/gifs/search?q=${encodeURIComponent(q)}`),
+  setChatPref: (uid, chat, key, on) =>
+    request(`/users/${uid}/chat-pref`, {
+      method: 'POST',
+      body: JSON.stringify({ chat, key, on }),
+    }),
+  getErrors: () => request('/admin/errors'),
   offer2Call: (id, body) =>
     request(`/calls/${id}/offer2`, { method: 'POST', body: JSON.stringify(body) }),
   answer2Call: (id, body) =>
@@ -75,7 +95,11 @@ export const api = {
     request(`/users/${id}/unban`, { method: 'POST', body: JSON.stringify(body) }),
   getWarnings: (userId) => request(`/warnings/${userId}`),
   ackWarning: (id) => request(`/warnings/${id}/seen`, { method: 'POST' }),
-  uploadMedia: (data) => request('/media', { method: 'POST', body: JSON.stringify({ data }) }),
+  uploadMedia: (data, name = '') =>
+    request('/media', {
+      method: 'POST',
+      body: JSON.stringify({ data, name }),
+    }),
 
   // boards
   getNews: () => request('/news'),

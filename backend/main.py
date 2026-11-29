@@ -17,13 +17,15 @@ import secrets
 import threading
 import time
 import uuid
+from collections import deque
 from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
 
 import requests
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 DATA_FILE = Path(__file__).parent / "data.json"
@@ -82,6 +84,7 @@ EMPTY_DATA = {
     "typing": {},     # {chat_id: {user_id: ts}}
     "blocked_names": [],  # names that can't sign up again
     "signup_code": "",    # when set, new signups must supply it
+    "errors": [],     # {ts, path, err} recent server errors (admin only)
 }
 
 
@@ -146,6 +149,7 @@ def public_user(u: dict) -> dict:
         "admin": bool(u.get("admin")),
         "last_seen": u.get("last_seen", 0),
         "banned_until": u.get("banned_until", 0),
+        "avatar": u.get("avatar", ""),
     }
 
 
@@ -154,6 +158,42 @@ def get_admin_or_403(data: dict, uid: str) -> dict:
     if not u.get("admin"):
         raise HTTPException(status_code=403, detail="Admin only")
     return u
+
+
+def auth_any(data: dict, request: Request) -> dict:
+    """Verify the x-user-id + x-token headers against a real user record."""
+    uid = request.headers.get("x-user-id", "")
+    u = next((x for x in data["users"] if x["id"] == uid), None)
+    if (
+        not u
+        or not u.get("token")
+        or request.headers.get("x-token") != u["token"]
+    ):
+        raise HTTPException(status_code=401, detail="Log in again")
+    return u
+
+
+def auth_admin(data: dict, request: Request) -> dict:
+    u = auth_any(data, request)
+    if not u.get("admin"):
+        raise HTTPException(status_code=403, detail="Admin only")
+    return u
+
+
+_rate: dict[str, deque] = {}
+
+
+def rate_check(key: str, max_n: int, window: float) -> None:
+    """Sliding-window rate limiter, in-memory per key."""
+    q = _rate.setdefault(key, deque())
+    t = now_ts()
+    while q and t - q[0] > window:
+        q.popleft()
+    if len(q) >= max_n:
+        raise HTTPException(
+            status_code=429, detail="Slow down — too many tries"
+        )
+    q.append(t)
 
 
 def assert_not_banned(u: dict) -> None:
@@ -199,6 +239,7 @@ class UserUpdate(BaseModel):
     birthday: Optional[str] = Field(default=None, max_length=10)
     password: Optional[str] = Field(default=None, max_length=100)
     status: Optional[str] = Field(default=None, max_length=120)
+    avatar: Optional[str] = Field(default=None, max_length=200)
 
 
 class LoginIn(BaseModel):
@@ -212,12 +253,14 @@ class MessageIn(BaseModel):
     text: str = Field(default="", max_length=2000)
     kind: str = Field(default="text", max_length=10)
     media: str = Field(default="", max_length=2000)
+    file_name: str = Field(default="", max_length=200)
     wave: Optional[list[float]] = None  # amplitude bars for audio messages
     reply_to: Optional[dict] = None  # {name, text} snapshot of quoted message
 
 
 class MediaIn(BaseModel):
-    data: str = Field(min_length=10, max_length=3_000_000)  # data URL
+    data: str = Field(min_length=10, max_length=4_000_000)  # data URL
+    name: str = Field(default="", max_length=120)  # original filename
 
 
 class PostIn(BaseModel):
@@ -245,20 +288,23 @@ def list_users():
 
 
 @app.post("/api/login")
-def login(creds: LoginIn):
+def login(creds: LoginIn, request: Request):
+    rate_check(f"login:{request.client.host}", 10, 60)
     data = load_data()
     for u in data["users"]:
         if u["name"].lower() == creds.name.strip().lower():
             if hash_password(creds.password, u["pw_salt"]) == u["pw_hash"]:
                 u["last_seen"] = now_ts()
+                u.setdefault("token", secrets.token_hex(16))
                 save_data(data)
-                return public_user(u)
+                return {**public_user(u), "token": u["token"]}
             break
     raise HTTPException(status_code=401, detail="Wrong name or password")
 
 
 @app.post("/api/users", status_code=201)
-def create_user(user: UserIn):
+def create_user(user: UserIn, request: Request):
+    rate_check(f"signup:{request.client.host}", 10, 300)
     with _lock:
         data = load_data()
         name = user.name.strip()
@@ -289,16 +335,20 @@ def create_user(user: UserIn):
             "birthday": user.birthday.strip(),
             "pw_salt": salt,
             "pw_hash": hash_password(user.password, salt),
+            "token": secrets.token_hex(16),
         }
         data["users"].append(record)
         save_data(data)
-    return public_user(record)
+    return {**public_user(record), "token": record["token"]}
 
 
 @app.put("/api/users/{user_id}")
-def update_user(user_id: str, update: UserUpdate):
+def update_user(user_id: str, update: UserUpdate, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != user_id and not actor.get("admin"):
+            raise HTTPException(status_code=403, detail="Not your account")
         user = get_user_or_404(data, user_id)
         if update.birthday is not None:
             if update.birthday:
@@ -319,14 +369,28 @@ def update_user(user_id: str, update: UserUpdate):
         if update.status is not None:
             user["status"] = update.status.strip()
             user["status_ts"] = now_ts()
+        if update.avatar is not None:
+            av = update.avatar.strip()
+            if av and not (
+                av.startswith("media:")
+                or av.startswith("http://")
+                or av.startswith("https://")
+            ):
+                raise HTTPException(
+                    status_code=400, detail="Avatar must be an uploaded image"
+                )
+            user["avatar"] = av
         save_data(data)
     return public_user(user)
 
 
 @app.delete("/api/users/{user_id}", status_code=204)
-def delete_user(user_id: str):
+def delete_user(user_id: str, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != user_id and not actor.get("admin"):
+            raise HTTPException(status_code=403, detail="Not your account")
         get_user_or_404(data, user_id)
         data["users"] = [u for u in data["users"] if u["id"] != user_id]
         save_data(data)
@@ -336,8 +400,11 @@ def delete_user(user_id: str):
 
 
 @app.get("/api/messages/group")
-def group_messages(since: float = 0, me: str = ""):
+def group_messages(request: Request, since: float = 0, me: str = ""):
     data = load_data()
+    actor = auth_any(data, request)
+    if me and actor["id"] != me:
+        raise HTTPException(status_code=403, detail="Not your account")
     names = {u["id"]: u["name"] for u in data["users"]}
     all_ids = set(names)
     changed = touch_user(data, me)
@@ -374,8 +441,12 @@ def group_messages(since: float = 0, me: str = ""):
 
 
 @app.get("/api/messages/dm/{other_id}")
-def dm_messages(other_id: str, me: str, since: float = 0):
+def dm_messages(other_id: str, request: Request, me: str = "", since: float = 0):
     data = load_data()
+    actor = auth_any(data, request)
+    if actor["id"] != me:
+        raise HTTPException(status_code=403, detail="Not your conversation")
+    get_user_or_404(data, other_id)
     users = {u["id"]: u for u in data["users"]}
     names = {uid: u["name"] for uid, u in users.items()}
     pair = {me, other_id}
@@ -414,6 +485,7 @@ def dm_messages(other_id: str, me: str, since: float = 0):
         "messages": msgs,
         "typing": typing,
         "peer_last_seen": peer_seen,
+        "peer_avatar": peer.get("avatar", ""),
     }
 
 
@@ -423,9 +495,13 @@ class TypingIn(BaseModel):
 
 
 @app.post("/api/typing", status_code=204)
-def set_typing(body: TypingIn):
+def set_typing(body: TypingIn, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != body.user:
+            raise HTTPException(status_code=403, detail="Not your account")
+        rate_check(f"typing:{body.user}", 30, 10)
         touch_user(data, body.user)
         t = data.setdefault("typing", {})
         cutoff = now_ts() - 30
@@ -443,17 +519,30 @@ MEDIA_DIR = Path(__file__).parent / "media"
 MEDIA_PREFIX = "red-peppa-media:"
 
 
+ALLOWED_MEDIA_PREFIXES = (
+    "data:image/",
+    "data:audio/",
+    "data:video/mp4",
+    "data:application/pdf",
+    "data:application/zip",
+    "data:application/msword",
+    "data:application/vnd.",  # office docs (docx, xlsx…)
+    "data:application/octet-stream",
+    "data:text/plain",
+)
+
+
 @app.post("/api/media", status_code=201)
-def upload_media(media: MediaIn):
-    if not (
-        media.data.startswith("data:image/")
-        or media.data.startswith("data:audio/")
-    ):
+def upload_media(media: MediaIn, request: Request):
+    data = load_data()
+    actor = auth_any(data, request)
+    rate_check(f"media:{actor['id']}", 8, 60)
+    if not media.data.startswith(ALLOWED_MEDIA_PREFIXES):
         raise HTTPException(
-            status_code=400, detail="Only image or audio data is allowed"
+            status_code=400, detail="That file type isn't allowed"
         )
     mid = new_id()
-    blob = json.dumps(media.data)
+    blob = json.dumps({"data": media.data, "name": media.name})
     if USE_KV:
         r = requests.post(
             f"{KV_URL}/set/{MEDIA_PREFIX}{mid}",
@@ -464,7 +553,7 @@ def upload_media(media: MediaIn):
         r.raise_for_status()
     else:
         MEDIA_DIR.mkdir(exist_ok=True)
-        (MEDIA_DIR / mid).write_text(media.data)
+        (MEDIA_DIR / mid).write_text(blob)
     return {"id": mid}
 
 
@@ -479,39 +568,54 @@ def get_media(media_id: str):
         result = r.json().get("result")
         if result is None:
             raise HTTPException(status_code=404, detail="Not found")
-        data_url = json.loads(result)
+        raw = result
     else:
         f = MEDIA_DIR / media_id
         if not f.exists():
             raise HTTPException(status_code=404, detail="Not found")
-        data_url = f.read_text().strip()
+        raw = f.read_text().strip()
     try:
+        blob = json.loads(raw)
+        data_url = blob["data"] if isinstance(blob, dict) else blob
         header, b64 = data_url.split(",", 1)
         mime = header[5:].split(";")[0] or "image/jpeg"
-        return Response(content=base64.b64decode(b64), media_type=mime)
+        fname = (blob.get("name") or "") if isinstance(blob, dict) else ""
+        headers = {}
+        if fname and not mime.startswith(("image/", "audio/")):
+            safe = "".join(c for c in fname if c.isalnum() or c in " .-_")[:80]
+            headers["Content-Disposition"] = f'inline; filename="{safe}"'
+        return Response(
+            content=base64.b64decode(b64), media_type=mime, headers=headers
+        )
     except Exception:
         raise HTTPException(status_code=404, detail="Not found")
 
 
 @app.post("/api/messages", status_code=201)
-def send_message(msg: MessageIn):
+def send_message(msg: MessageIn, request: Request):
     with _lock:
         data = load_data()
-        sender = get_user_or_404(data, msg.sender)
+        actor = auth_any(data, request)
+        if actor["id"] != msg.sender:
+            raise HTTPException(status_code=403, detail="Not your account")
+        sender = actor
         assert_not_banned(sender)
+        rate_check(f"msg:{msg.sender}", 8, 10)
         touch_user(data, msg.sender)
+        if msg.to == msg.sender:
+            raise HTTPException(status_code=400, detail="Can't message yourself")
         if msg.to != "group":
             get_user_or_404(data, msg.to)
         text = msg.text.strip()
         kind = (
             msg.kind
-            if msg.kind in ("text", "image", "sticker", "audio")
+            if msg.kind in ("text", "image", "sticker", "audio", "file")
             else "text"
         )
         media = msg.media.strip()
         if kind in ("text", "sticker") and not text:
             raise HTTPException(status_code=400, detail="Message text is required")
-        if kind in ("image", "audio") and not (
+        if kind in ("image", "audio", "file") and not (
             media.startswith("media:")
             or media.startswith("http://")
             or media.startswith("https://")
@@ -520,13 +624,24 @@ def send_message(msg: MessageIn):
             raise HTTPException(
                 status_code=400, detail="Media message needs a media id or URL"
             )
+        if text and any(
+            m["sender"] == msg.sender
+            and m["to"] == msg.to
+            and m.get("text") == text
+            and now_ts() - m["ts"] < 6
+            for m in data["messages"][-60:]
+        ):
+            raise HTTPException(
+                status_code=429, detail="Same message sent twice"
+            )
         record = {
             "id": new_id(),
             "sender": msg.sender,
             "to": msg.to,
             "text": text,
             "kind": kind,
-            "media": media if kind in ("image", "audio") else "",
+            "file_name": msg.file_name.strip() if kind == "file" else "",
+            "media": media if kind in ("image", "audio", "file") else "",
             "wave": [
                 max(0.0, min(1.0, float(x)))
                 for x in (msg.wave or [])[:60]
@@ -547,14 +662,17 @@ class MessageEdit(BaseModel):
 
 
 @app.patch("/api/messages/{message_id}")
-def edit_message(message_id: str, body: MessageEdit):
+def edit_message(message_id: str, body: MessageEdit, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
         msg = next(
             (m for m in data["messages"] if m["id"] == message_id), None
         )
         if msg is None:
             raise HTTPException(status_code=404, detail="Message not found")
+        if msg["sender"] != actor["id"] and not actor.get("admin"):
+            raise HTTPException(status_code=403, detail="Not your message")
         if msg.get("kind", "text") != "text":
             raise HTTPException(
                 status_code=400, detail="Only text messages can be edited"
@@ -566,14 +684,17 @@ def edit_message(message_id: str, body: MessageEdit):
 
 
 @app.delete("/api/messages/{message_id}", status_code=204)
-def delete_message(message_id: str):
+def delete_message(message_id: str, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
         msg = next(
             (m for m in data["messages"] if m["id"] == message_id), None
         )
         if msg is None:
             raise HTTPException(status_code=404, detail="Message not found")
+        if msg["sender"] != actor["id"] and not actor.get("admin"):
+            raise HTTPException(status_code=403, detail="Not your message")
         data["messages"] = [
             m for m in data["messages"] if m["id"] != message_id
         ]
@@ -590,12 +711,17 @@ def delete_message(message_id: str):
 
 
 @app.get("/api/chats/{user_id}")
-def chat_list(user_id: str):
+def chat_list(user_id: str, request: Request):
     """For the chat list tab: every classmate + the group, with the last
     message and unread-ish info (just last message + timestamp)."""
     data = load_data()
+    actor = auth_any(data, request)
+    if actor["id"] != user_id:
+        raise HTTPException(status_code=403, detail="Not your account")
     users = {u["id"]: u for u in data["users"]}
-    get_user_or_404(data, user_id)
+    pinned = set(actor.get("pinned", []))
+    muted = set(actor.get("muted", []))
+    archived = set(actor.get("archived", []))
     if touch_user(data, user_id):
         save_data(data)
 
@@ -630,6 +756,10 @@ def chat_list(user_id: str):
                 "last_mine": bool(last and last["sender"] == user_id),
                 "seen": bool(last and last["sender"] == user_id and uid in last.get("seen_by", {})),
                 "last_seen": u.get("last_seen", 0) or last_active.get(uid, 0),
+                "pinned": uid in pinned,
+                "muted": uid in muted,
+                "archived": uid in archived,
+                "avatar": u.get("avatar", ""),
             }
         )
     group_seen = bool(
@@ -650,17 +780,50 @@ def chat_list(user_id: str):
             "last_kind": last_group.get("kind", "text") if last_group else "text",
             "last_mine": bool(last_group and last_group["sender"] == user_id),
             "seen": group_seen,
+            "pinned": "group" in pinned,
+            "muted": "group" in muted,
+            "archived": "group" in archived,
         },
     )
+    chats.sort(key=lambda c: (not c["pinned"], -c["last_ts"]))
     return {"chats": chats}
+
+
+class ChatPrefIn(BaseModel):
+    chat: str
+    key: str  # "pinned" | "muted" | "archived"
+    on: bool
+
+
+@app.post("/api/users/{user_id}/chat-pref")
+def set_chat_pref(user_id: str, body: ChatPrefIn, request: Request):
+    """Pin, mute, or archive a conversation for this user."""
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != user_id:
+            raise HTTPException(status_code=403, detail="Not your account")
+        if body.key not in ("pinned", "muted", "archived"):
+            raise HTTPException(status_code=400, detail="Bad pref")
+        if body.chat != "group":
+            get_user_or_404(data, body.chat)
+        u = get_user_or_404(data, user_id)
+        lst = u.setdefault(body.key, [])
+        if body.on and body.chat not in lst:
+            lst.append(body.chat)
+        elif not body.on:
+            u[body.key] = [c for c in lst if c != body.chat]
+        save_data(data)
+    return {"ok": True}
 
 
 # ---------- news ----------
 
 
 @app.get("/api/news")
-def list_news():
+def list_news(request: Request):
     data = load_data()
+    auth_any(data, request)
     names = {u["id"]: u["name"] for u in data["users"]}
     items = [
         {**n, "author_name": names.get(n["author"], "?")}
@@ -671,10 +834,14 @@ def list_news():
 
 
 @app.post("/api/news", status_code=201)
-def post_news(post: PostIn):
+def post_news(post: PostIn, request: Request):
     with _lock:
         data = load_data()
-        assert_not_banned(get_user_or_404(data, post.author))
+        actor = auth_any(data, request)
+        if actor["id"] != post.author:
+            raise HTTPException(status_code=403, detail="Not your account")
+        assert_not_banned(actor)
+        rate_check(f"post:{post.author}", 6, 60)
         record = {
             "id": new_id(),
             "author": post.author,
@@ -690,8 +857,9 @@ def post_news(post: PostIn):
 
 
 @app.get("/api/announcements")
-def list_announcements():
+def list_announcements(request: Request):
     data = load_data()
+    auth_any(data, request)
     names = {u["id"]: u["name"] for u in data["users"]}
     items = [
         {**a, "author_name": names.get(a["author"], "?")}
@@ -702,10 +870,14 @@ def list_announcements():
 
 
 @app.post("/api/announcements", status_code=201)
-def post_announcement(post: PostIn):
+def post_announcement(post: PostIn, request: Request):
     with _lock:
         data = load_data()
-        assert_not_banned(get_user_or_404(data, post.author))
+        actor = auth_any(data, request)
+        if actor["id"] != post.author:
+            raise HTTPException(status_code=403, detail="Not your account")
+        assert_not_banned(actor)
+        rate_check(f"post:{post.author}", 6, 60)
         record = {
             "id": new_id(),
             "author": post.author,
@@ -721,8 +893,9 @@ def post_announcement(post: PostIn):
 
 
 @app.get("/api/study")
-def list_study():
+def list_study(request: Request):
     data = load_data()
+    auth_any(data, request)
     names = {u["id"]: u["name"] for u in data["users"]}
     items = [
         {**s, "author_name": names.get(s["author"], "?")}
@@ -733,10 +906,14 @@ def list_study():
 
 
 @app.post("/api/study", status_code=201)
-def post_study(post: StudyIn):
+def post_study(post: StudyIn, request: Request):
     with _lock:
         data = load_data()
-        assert_not_banned(get_user_or_404(data, post.author))
+        actor = auth_any(data, request)
+        if actor["id"] != post.author:
+            raise HTTPException(status_code=403, detail="Not your account")
+        assert_not_banned(actor)
+        rate_check(f"post:{post.author}", 6, 60)
         record = {
             "id": new_id(),
             "author": post.author,
@@ -753,8 +930,9 @@ def post_study(post: StudyIn):
 
 
 @app.get("/api/jokes")
-def list_jokes():
+def list_jokes(request: Request):
     data = load_data()
+    auth_any(data, request)
     names = {u["id"]: u["name"] for u in data["users"]}
     jokes = [{**j, "author_name": names.get(j["author"], "?")} for j in data["jokes"]]
     jokes.sort(key=lambda j: j["ts"], reverse=True)
@@ -770,10 +948,14 @@ def list_jokes():
 
 
 @app.post("/api/jokes", status_code=201)
-def post_joke(post: PostIn):
+def post_joke(post: PostIn, request: Request):
     with _lock:
         data = load_data()
-        assert_not_banned(get_user_or_404(data, post.author))
+        actor = auth_any(data, request)
+        if actor["id"] != post.author:
+            raise HTTPException(status_code=403, detail="Not your account")
+        assert_not_banned(actor)
+        rate_check(f"post:{post.author}", 6, 60)
         record = {
             "id": new_id(),
             "author": post.author,
@@ -789,8 +971,9 @@ def post_joke(post: PostIn):
 
 
 @app.get("/api/birthdays")
-def list_birthdays():
+def list_birthdays(request: Request):
     data = load_data()
+    auth_any(data, request)
     today = date.today()
     result = []
     for u in data["users"]:
@@ -828,9 +1011,13 @@ class ReactIn(BaseModel):
 
 
 @app.post("/api/messages/{message_id}/react")
-def react_message(message_id: str, body: ReactIn):
+def react_message(message_id: str, body: ReactIn, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != body.user:
+            raise HTTPException(status_code=403, detail="Not your account")
+        rate_check(f"react:{body.user}", 15, 10)
         msg = next(
             (m for m in data["messages"] if m["id"] == message_id), None
         )
@@ -859,8 +1046,11 @@ GIPHY_KEY = os.environ.get(
 
 
 @app.get("/api/gifs/search")
-def gif_search(q: str = "", limit: int = 20):
+def gif_search(request: Request, q: str = "", limit: int = 20):
     """Search GIPHY (or trending when no query). Returns simplified URLs."""
+    data = load_data()
+    actor = auth_any(data, request)
+    rate_check(f"gif:{actor['id']}", 25, 60)
     endpoint = "search" if q.strip() else "trending"
     params = {
         "api_key": GIPHY_KEY,
@@ -951,10 +1141,12 @@ class CallCand(BaseModel):
 
 
 @app.post("/api/calls", status_code=201)
-def start_call(body: CallStart):
+def start_call(body: CallStart, request: Request):
     with _lock:
         data = load_data()
-        get_user_or_404(data, body.caller)
+        actor = auth_any(data, request)
+        if actor["id"] != body.caller:
+            raise HTTPException(status_code=403, detail="Not your account")
         get_user_or_404(data, body.callee)
         _prune_calls(data)
         pair = {body.caller, body.callee}
@@ -991,8 +1183,11 @@ def start_call(body: CallStart):
 
 
 @app.get("/api/calls/incoming/{user_id}")
-def incoming_call(user_id: str):
+def incoming_call(user_id: str, request: Request):
     data = load_data()
+    actor = auth_any(data, request)
+    if actor["id"] != user_id:
+        raise HTTPException(status_code=403, detail="Not your account")
     ringing = [
         c for c in data["calls"]
         if c["callee"] == user_id and c["state"] == "ringing"
@@ -1005,16 +1200,23 @@ def incoming_call(user_id: str):
 
 
 @app.get("/api/calls/{call_id}")
-def get_call(call_id: str):
+def get_call(call_id: str, request: Request):
     data = load_data()
-    return _find_call(data, call_id)
+    actor = auth_any(data, request)
+    call = _find_call(data, call_id)
+    if actor["id"] not in (call["caller"], call["callee"]):
+        raise HTTPException(status_code=403, detail="Not your call")
+    return call
 
 
 @app.post("/api/calls/{call_id}/answer")
-def answer_call(call_id: str, body: CallAnswer):
+def answer_call(call_id: str, body: CallAnswer, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
         call = _find_call(data, call_id)
+        if actor["id"] != call["callee"]:
+            raise HTTPException(status_code=403, detail="Not your call")
         call["answer"] = body.answer
         call["state"] = "active"
         save_data(data)
@@ -1026,11 +1228,14 @@ class SdpIn(BaseModel):
 
 
 @app.post("/api/calls/{call_id}/offer2")
-def reoffer_call(call_id: str, body: SdpIn):
+def reoffer_call(call_id: str, body: SdpIn, request: Request):
     """Mid-call renegotiation offer — used to upgrade voice -> video."""
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
         call = _find_call(data, call_id)
+        if actor["id"] not in (call["caller"], call["callee"]):
+            raise HTTPException(status_code=403, detail="Not your call")
         call["offer2"] = body.sdp
         call["video"] = True
         save_data(data)
@@ -1038,20 +1243,26 @@ def reoffer_call(call_id: str, body: SdpIn):
 
 
 @app.post("/api/calls/{call_id}/answer2")
-def reanswer_call(call_id: str, body: SdpIn):
+def reanswer_call(call_id: str, body: SdpIn, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
         call = _find_call(data, call_id)
+        if actor["id"] not in (call["caller"], call["callee"]):
+            raise HTTPException(status_code=403, detail="Not your call")
         call["answer2"] = body.sdp
         save_data(data)
     return {"ok": True}
 
 
 @app.post("/api/calls/{call_id}/candidate")
-def add_candidate(call_id: str, body: CallCand):
+def add_candidate(call_id: str, body: CallCand, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
         call = _find_call(data, call_id)
+        if actor["id"] not in (call["caller"], call["callee"]):
+            raise HTTPException(status_code=403, detail="Not your call")
         key = "cand_caller" if body.who == "caller" else "cand_callee"
         call[key].append(body.candidate)
         save_data(data)
@@ -1059,10 +1270,13 @@ def add_candidate(call_id: str, body: CallCand):
 
 
 @app.post("/api/calls/{call_id}/end")
-def end_call(call_id: str):
+def end_call(call_id: str, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
         for c in data["calls"]:
+            if c["id"] == call_id and actor["id"] not in (c["caller"], c["callee"]):
+                raise HTTPException(status_code=403, detail="Not your call")
             if c["id"] == call_id:
                 _log_call(data, c)
                 c["state"] = "ended"
@@ -1072,10 +1286,12 @@ def end_call(call_id: str):
 
 
 @app.get("/api/calls/log/{user_id}")
-def call_log(user_id: str):
+def call_log(user_id: str, request: Request):
     """Recent calls involving this user, newest first."""
     data = load_data()
-    get_user_or_404(data, user_id)
+    actor = auth_any(data, request)
+    if actor["id"] != user_id:
+        raise HTTPException(status_code=403, detail="Not your account")
     names = {u["id"]: u["name"] for u in data["users"]}
     entries = [
         {
@@ -1101,10 +1317,13 @@ class CallChatIn(BaseModel):
 
 
 @app.post("/api/calls/{call_id}/hand")
-def raise_hand(call_id: str, body: HandIn):
+def raise_hand(call_id: str, body: HandIn, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
         call = _find_call(data, call_id)
+        if actor["id"] not in (call["caller"], call["callee"]):
+            raise HTTPException(status_code=403, detail="Not your call")
         key = "hand_caller" if body.who == "caller" else "hand_callee"
         call[key] = body.up
         save_data(data)
@@ -1112,10 +1331,13 @@ def raise_hand(call_id: str, body: HandIn):
 
 
 @app.post("/api/calls/{call_id}/chat")
-def call_chat(call_id: str, body: CallChatIn):
+def call_chat(call_id: str, body: CallChatIn, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
         call = _find_call(data, call_id)
+        if actor["id"] not in (call["caller"], call["callee"]):
+            raise HTTPException(status_code=403, detail="Not your call")
         call.setdefault("chat", []).append(
             {
                 "who": body.who,
@@ -1126,6 +1348,39 @@ def call_chat(call_id: str, body: CallChatIn):
         )
         save_data(data)
     return {"ok": True}
+
+
+# ---------- error monitoring ----------
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception):
+    """Log unexpected errors so the admin can see them (and return 500)."""
+    try:
+        data = load_data()
+        errs = data.setdefault("errors", [])
+        errs.append(
+            {
+                "ts": now_ts(),
+                "path": request.url.path,
+                "err": f"{type(exc).__name__}: {exc}"[:300],
+            }
+        )
+        del errs[:-50]
+        save_data(data)
+    except Exception:
+        pass
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Something broke — try again"},
+    )
+
+
+@app.get("/api/admin/errors")
+def admin_errors(request: Request):
+    data = load_data()
+    auth_admin(data, request)
+    return {"errors": list(reversed(data.get("errors", [])))}
 
 
 # ---------- reports & warnings ----------
@@ -1144,10 +1399,13 @@ class ResolveIn(BaseModel):
 
 
 @app.post("/api/reports", status_code=201)
-def create_report(body: ReportIn):
+def create_report(body: ReportIn, request: Request):
     with _lock:
         data = load_data()
-        get_user_or_404(data, body.reporter)
+        actor = auth_any(data, request)
+        if actor["id"] != body.reporter:
+            raise HTTPException(status_code=403, detail="Not your account")
+        rate_check(f"report:{body.reporter}", 5, 60)
         msg = next(
             (m for m in data["messages"] if m["id"] == body.message_id), None
         )
@@ -1176,9 +1434,9 @@ def create_report(body: ReportIn):
 
 
 @app.get("/api/reports")
-def list_reports(me: str = ""):
+def list_reports(request: Request, me: str = ""):
     data = load_data()
-    get_admin_or_403(data, me)
+    auth_admin(data, request)
     names = {u["id"]: u["name"] for u in data["users"]}
     items = [
         {
@@ -1193,10 +1451,10 @@ def list_reports(me: str = ""):
 
 
 @app.post("/api/reports/{report_id}/resolve")
-def resolve_report(report_id: str, body: ResolveIn):
+def resolve_report(report_id: str, body: ResolveIn, request: Request):
     with _lock:
         data = load_data()
-        get_admin_or_403(data, body.me)
+        auth_admin(data, request)
         rep = next(
             (r for r in data["reports"] if r["id"] == report_id), None
         )
@@ -1231,10 +1489,10 @@ class UnbanIn(BaseModel):
 
 
 @app.post("/api/users/{user_id}/unban")
-def unban_user(user_id: str, body: UnbanIn):
+def unban_user(user_id: str, body: UnbanIn, request: Request):
     with _lock:
         data = load_data()
-        get_admin_or_403(data, body.me)
+        auth_admin(data, request)
         u = get_user_or_404(data, user_id)
         u["banned_until"] = 0
         save_data(data)
@@ -1247,10 +1505,10 @@ class AdminSettingsIn(BaseModel):
 
 
 @app.post("/api/admin/settings")
-def admin_settings(body: AdminSettingsIn):
+def admin_settings(body: AdminSettingsIn, request: Request):
     with _lock:
         data = load_data()
-        get_admin_or_403(data, body.me)
+        auth_admin(data, request)
         if body.signup_code is not None:
             data["signup_code"] = body.signup_code.strip()
         save_data(data)
@@ -1264,10 +1522,10 @@ class BlockNameIn(BaseModel):
 
 
 @app.post("/api/admin/block-name")
-def block_name(body: BlockNameIn):
+def block_name(body: BlockNameIn, request: Request):
     with _lock:
         data = load_data()
-        get_admin_or_403(data, body.me)
+        auth_admin(data, request)
         names = data.setdefault("blocked_names", [])
         key = body.name.strip().lower()
         if body.blocked and key not in {n.lower() for n in names}:
@@ -1279,8 +1537,11 @@ def block_name(body: BlockNameIn):
 
 
 @app.get("/api/warnings/{user_id}")
-def get_warnings(user_id: str):
+def get_warnings(user_id: str, request: Request):
     data = load_data()
+    actor = auth_any(data, request)
+    if actor["id"] != user_id and not actor.get("admin"):
+        raise HTTPException(status_code=403, detail="Not your account")
     return {
         "warnings": [
             w
@@ -1291,10 +1552,14 @@ def get_warnings(user_id: str):
 
 
 @app.post("/api/warnings/{warning_id}/seen")
-def ack_warning(warning_id: str):
+def ack_warning(warning_id: str, request: Request):
     with _lock:
         data = load_data()
+        actor = auth_any(data, request)
         for w in data["warnings"]:
+            if w["id"] == warning_id:
+                if w["user"] != actor["id"] and not actor.get("admin"):
+                    raise HTTPException(status_code=403, detail="Not your account")
             if w["id"] == warning_id:
                 w["seen"] = True
         save_data(data)

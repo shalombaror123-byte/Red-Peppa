@@ -106,6 +106,7 @@ export default function App() {
   const login = (user) => {
     loginAtRef.current = Date.now()
     localStorage.setItem(STORAGE_KEY, user.id)
+    if (user.token) localStorage.setItem('rp-token', user.token)
     setUsers((list) =>
       list && !list.some((u) => u.id === user.id) ? [...list, user] : list
     )
@@ -114,6 +115,7 @@ export default function App() {
 
   const logout = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY)
+    localStorage.removeItem('rp-token')
     setMe(null)
     setTab('chats')
   }, [])
@@ -314,11 +316,15 @@ export default function App() {
           const prev = map[c.id]
           map[c.id] = c.last_ts
           if (prev === undefined || c.last_ts <= prev || c.last_mine) continue
-          playDing()
+          if (!c.muted) playDing()
           if (!(document.visibilityState === 'visible' && document.hasFocus())) {
             unreadChats.current.add(c.id)
             setBadge(unreadChats.current.size)
-            if ('Notification' in window && Notification.permission === 'granted') {
+            if (
+              !c.muted &&
+              'Notification' in window &&
+              Notification.permission === 'granted'
+            ) {
               new Notification(c.name, {
                 body: c.last_kind === 'image' ? '📷 Photo' : c.last_text,
                 icon: '/pepper.png',
@@ -379,6 +385,9 @@ export default function App() {
               </button>
               {menuOpen && (
                 <div className="me-dropdown">
+                  <button onClick={() => { setMenuOpen(false); toggleTheme() }}>
+                    {theme === 'dark' ? '☀️ Light mode' : '🌙 Dark mode'}
+                  </button>
                   <button onClick={() => { setMenuOpen(false); logout() }}>
                     Sign out
                   </button>
@@ -479,7 +488,6 @@ export default function App() {
         {tab === 'jokes' && <Jokes me={me} />}
         {tab === 'birthdays' && <Birthdays />}
       </main>
-      {footer}
       <CallManager
         me={me}
         outgoing={callPeer}
