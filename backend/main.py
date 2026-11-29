@@ -1215,10 +1215,13 @@ CALL_TTL = 120  # seconds before a stale call doc is dropped
 
 
 def _log_call(data: dict, call: dict) -> None:
-    """Append a finished call to the call log (deduped, capped at 100)."""
+    """Append a finished call to the call log (deduped, capped at 100)
+    and drop a record into the caller↔callee DM so calls show in chats."""
     log = data.setdefault("call_log", [])
     if any(e["id"] == call["id"] for e in log):
         return
+    ended = now_ts()
+    answered = call["state"] == "active"
     log.append(
         {
             "id": call["id"],
@@ -1226,11 +1229,35 @@ def _log_call(data: dict, call: dict) -> None:
             "callee": call["callee"],
             "video": bool(call.get("video")),
             "ts": call["ts"],
-            "answered": call["state"] == "active",
-            "ended_ts": now_ts(),
+            "answered": answered,
+            "ended_ts": ended,
         }
     )
     del log[:-100]
+    # Chat record — shows up in the DM like a WhatsApp call bubble.
+    icon = "📹" if call.get("video") else "📞"
+    what = "video" if call.get("video") else "voice"
+    if answered:
+        secs = int(ended - call["ts"])
+        text = f"{icon} {what.capitalize()} call · {secs // 60}:{secs % 60:02d}"
+    else:
+        text = f"{icon} Missed {what} call"
+    data["messages"].append(
+        {
+            "id": new_id(),
+            "sender": call["caller"],
+            "to": call["callee"],
+            "text": text,
+            "kind": "call",
+            "poll": None,
+            "file_name": "",
+            "media": "",
+            "wave": [],
+            "reactions": [],
+            "reply_to": None,
+            "ts": ended,
+        }
+    )
 
 
 def _prune_calls(data: dict) -> None:

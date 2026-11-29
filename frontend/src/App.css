@@ -2886,3 +2886,18 @@ button.home-row:hover {
   0%, 100% { transform: translateX(-50%) scale(1); }
   50% { transform: translateX(-50%) scale(1.06); }
 }
+
+/* ---- call entries in chat ---- */
+
+.call-msg {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.call-msg.missed {
+  color: var(--red);
+}

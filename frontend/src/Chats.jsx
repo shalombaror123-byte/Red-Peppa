@@ -347,7 +347,9 @@ function ChatList({ me, onOpen, unread, openId }) {
                   ? `📄 ${c.last_text || 'File'}`
                   : c.last_kind === 'poll'
                     ? '📊 Poll'
-                    : c.last_text || 'Say hi!'}
+                    : c.last_kind === 'call'
+                      ? c.last_text
+                      : c.last_text || 'Say hi!'}
           </span>
         </span>
         {c.last_ts > 0 && (
@@ -1138,9 +1140,15 @@ function ChatWindow({ me, chat, onBack, onCall }) {
             {m.kind === 'poll' && (
               <PollMsg msg={m} meId={me.id} onVote={(i) => vote(m.id, i)} />
             )}
+            {m.kind === 'call' && (
+              <div className={m.text.includes('Missed') ? 'call-msg missed' : 'call-msg'}>
+                {m.text}
+              </div>
+            )}
             {m.kind === 'sticker' ? (
               <div className="bubble-sticker">{m.text}</div>
             ) : (
+              m.kind !== 'call' &&
               m.text && <div className="bubble-text">{m.text}</div>
             )}
             {(m.reactions || []).length > 0 && (
