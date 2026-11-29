@@ -10,7 +10,6 @@ import Birthdays from './Birthdays'
 import Reports from './Reports'
 import CallManager from './Call'
 import CallLog from './CallLog'
-import Home from './Home'
 import Feed from './Feed'
 import AI from './AI'
 import { openChatId } from './state'
@@ -42,7 +41,6 @@ function ModeTabs({ theme, onToggle }) {
 }
 
 const TABS = [
-  { id: 'home', label: 'Home' },
   { id: 'chats', label: 'Chats' },
   { id: 'feed', label: 'Feed' },
   { id: 'ai', label: '🤖 AI' },
@@ -60,7 +58,7 @@ const TABS = [
 export default function App() {
   const [users, setUsers] = useState(null)
   const [me, setMe] = useState(null)
-  const [tab, setTab] = useState('home')
+  const [tab, setTab] = useState('chats')
   const [openChatReq, setOpenChatReq] = useState(null)
   const [toasts, setToasts] = useState([])
   const [offline, setOffline] = useState(!navigator.onLine)
@@ -128,7 +126,7 @@ export default function App() {
     localStorage.removeItem(STORAGE_KEY)
     localStorage.removeItem('rp-token')
     setMe(null)
-    setTab('home')
+    setTab('chats')
   }, [])
 
   const [menuOpen, setMenuOpen] = useState(false)
@@ -520,9 +518,6 @@ export default function App() {
         <div className="offline-banner">📡 No connection — retrying…</div>
       )}
       <main className="tab-content" key={tab}>
-        {tab === 'home' && (
-          <Home me={me} onOpenChat={openChatFrom} onGo={setTab} />
-        )}
         {tab === 'chats' && (
           <Chats
             me={me}
