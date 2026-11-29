@@ -82,6 +82,7 @@ EMPTY_DATA = {
     "reports": [],    # {id, reporter, reported, message_id, message_text, ts, status}
     "warnings": [],   # {id, user, text, ts, seen}
     "typing": {},     # {chat_id: {user_id: ts}}
+    "feed": [],       # {id, author, text, media, ts, likes[], comments[], pinned}
     "blocked_names": [],  # names that can't sign up again
     "signup_code": "",    # when set, new signups must supply it
     "errors": [],     # {ts, path, err} recent server errors (admin only)
@@ -1468,6 +1469,162 @@ def call_chat(call_id: str, body: CallChatIn, request: Request):
         )
         save_data(data)
     return {"ok": True}
+
+
+# ---------- social feed ----------
+
+
+class FeedIn(BaseModel):
+    author: str
+    text: str = Field(default="", max_length=2000)
+    media: str = Field(default="", max_length=2000)
+
+
+def _feed_post(data: dict, post: dict, names: dict) -> dict:
+    return {
+        **post,
+        "author_name": names.get(post["author"], "?"),
+        "comments": [
+            {**c, "name": names.get(c["user"], "?")}
+            for c in post.get("comments", [])
+        ],
+    }
+
+
+@app.get("/api/feed")
+def get_feed(request: Request):
+    data = load_data()
+    auth_any(data, request)
+    names = {u["id"]: u["name"] for u in data["users"]}
+    posts = [_feed_post(data, p, names) for p in data["feed"]]
+    posts.sort(key=lambda p: (not p.get("pinned"), -p["ts"]))
+    return {"posts": posts}
+
+
+@app.post("/api/feed", status_code=201)
+def post_feed(post: FeedIn, request: Request):
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != post.author:
+            raise HTTPException(status_code=403, detail="Not your account")
+        assert_not_banned(actor)
+        rate_check(f"feed:{post.author}", 8, 60)
+        text = post.text.strip()
+        media = post.media.strip()
+        if media and not (
+            media.startswith("media:")
+            or media.startswith("http://")
+            or media.startswith("https://")
+        ):
+            raise HTTPException(status_code=400, detail="Bad media")
+        if not text and not media:
+            raise HTTPException(status_code=400, detail="Write something first")
+        record = {
+            "id": new_id(),
+            "author": post.author,
+            "text": text,
+            "media": media,
+            "likes": [],
+            "comments": [],
+            "pinned": False,
+            "ts": now_ts(),
+        }
+        data["feed"].append(record)
+        save_data(data)
+    return record
+
+
+class FeedLikeIn(BaseModel):
+    user: str
+
+
+@app.post("/api/feed/{post_id}/like")
+def like_feed(post_id: str, body: FeedLikeIn, request: Request):
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != body.user:
+            raise HTTPException(status_code=403, detail="Not your account")
+        post = next((p for p in data["feed"] if p["id"] == post_id), None)
+        if post is None:
+            raise HTTPException(status_code=404, detail="Post not found")
+        likes = post.setdefault("likes", [])
+        if body.user in likes:
+            likes.remove(body.user)
+        else:
+            likes.append(body.user)
+        save_data(data)
+    return {"likes": likes}
+
+
+class FeedCommentIn(BaseModel):
+    user: str
+    text: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/feed/{post_id}/comment", status_code=201)
+def comment_feed(post_id: str, body: FeedCommentIn, request: Request):
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != body.user:
+            raise HTTPException(status_code=403, detail="Not your account")
+        assert_not_banned(actor)
+        rate_check(f"comment:{body.user}", 10, 60)
+        post = next((p for p in data["feed"] if p["id"] == post_id), None)
+        if post is None:
+            raise HTTPException(status_code=404, detail="Post not found")
+        comments = post.setdefault("comments", [])
+        comments.append(
+            {
+                "id": new_id(),
+                "user": body.user,
+                "text": body.text.strip(),
+                "ts": now_ts(),
+            }
+        )
+        del comments[:-100]
+        save_data(data)
+    return {"ok": True}
+
+
+@app.delete("/api/feed/{post_id}", status_code=204)
+def delete_feed(post_id: str, request: Request):
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        post = next((p for p in data["feed"] if p["id"] == post_id), None)
+        if post is None:
+            raise HTTPException(status_code=404, detail="Post not found")
+        if post["author"] != actor["id"] and not actor.get("admin"):
+            raise HTTPException(status_code=403, detail="Not your post")
+        data["feed"] = [p for p in data["feed"] if p["id"] != post_id]
+        save_data(data)
+    media = post.get("media", "")
+    if media.startswith("media:"):
+        mid = media[6:]
+        if USE_KV:
+            requests.post(
+                f"{KV_URL}/del/{MEDIA_PREFIX}{mid}",
+                headers=_KV_HEADERS,
+                timeout=10,
+            )
+        else:
+            (MEDIA_DIR / mid).unlink(missing_ok=True)
+
+
+@app.post("/api/feed/{post_id}/pin")
+def pin_feed(post_id: str, request: Request):
+    with _lock:
+        data = load_data()
+        auth_admin(data, request)
+        post = next((p for p in data["feed"] if p["id"] == post_id), None)
+        if post is None:
+            raise HTTPException(status_code=404, detail="Post not found")
+        post["pinned"] = not post.get("pinned", False)
+        save_data(data)
+    return {"pinned": post["pinned"]}
 
 
 # ---------- error monitoring ----------

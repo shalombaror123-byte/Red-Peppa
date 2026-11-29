@@ -83,6 +83,21 @@ export const api = {
       body: JSON.stringify({ chat, key, on }),
     }),
   getErrors: () => request('/admin/errors'),
+  getFeed: () => request('/feed'),
+  postFeed: (body) =>
+    request('/feed', { method: 'POST', body: JSON.stringify(body) }),
+  likeFeed: (id, user) =>
+    request(`/feed/${id}/like`, {
+      method: 'POST',
+      body: JSON.stringify({ user }),
+    }),
+  commentFeed: (id, user, text) =>
+    request(`/feed/${id}/comment`, {
+      method: 'POST',
+      body: JSON.stringify({ user, text }),
+    }),
+  deleteFeed: (id) => request(`/feed/${id}`, { method: 'DELETE' }),
+  pinFeed: (id) => request(`/feed/${id}/pin`, { method: 'POST' }),
   offer2Call: (id, body) =>
     request(`/calls/${id}/offer2`, { method: 'POST', body: JSON.stringify(body) }),
   answer2Call: (id, body) =>

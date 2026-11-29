@@ -11,6 +11,7 @@ import Reports from './Reports'
 import CallManager from './Call'
 import CallLog from './CallLog'
 import Home from './Home'
+import Feed from './Feed'
 import { openChatId } from './state'
 import { playDing, resumeAudio } from './sound'
 import './App.css'
@@ -42,6 +43,7 @@ function ModeTabs({ theme, onToggle }) {
 const TABS = [
   { id: 'home', label: 'Home' },
   { id: 'chats', label: 'Chats' },
+  { id: 'feed', label: 'Feed' },
   { id: 'calls', label: 'Calls' },
   { id: 'important', label: 'Important' },
   { id: 'reports', label: 'Reports' },
@@ -63,6 +65,7 @@ export default function App() {
   const [annUnread, setAnnUnread] = useState(false)
   const [repUnread, setRepUnread] = useState(false)
   const [callsUnread, setCallsUnread] = useState(false)
+  const [feedUnread, setFeedUnread] = useState(false)
   const [callPeer, setCallPeer] = useState(null)
   const [warning, setWarning] = useState(null)
   const banDismissed = useRef(null)
@@ -227,7 +230,7 @@ export default function App() {
     let alive = true
     const check = async () => {
       try {
-        const [d, ann, reps, warns, clog] = await Promise.all([
+        const [d, ann, reps, warns, clog, feed] = await Promise.all([
           api.getChatList(me.id),
           api.getAnnouncements(),
           me.admin
@@ -235,9 +238,35 @@ export default function App() {
             : Promise.resolve({ reports: [] }),
           api.getWarnings(me.id),
           api.getCallLog(me.id),
+          api.getFeed(),
         ])
         if (!alive) return
         const map = lastMsgTs.current
+        const newestPost = (feed.posts || [])[0]
+        if (newestPost && newestPost.author !== me.id) {
+          const prev = map['__feed']
+          map['__feed'] = newestPost.ts
+          if (prev !== undefined && newestPost.ts > prev) {
+            playDing()
+            if (
+              !(document.visibilityState === 'visible' && document.hasFocus())
+            ) {
+              unreadChats.current.add('feed')
+              setBadge(unreadChats.current.size)
+              if (
+                'Notification' in window &&
+                Notification.permission === 'granted'
+              ) {
+                new Notification('📰 New post', {
+                  body: `${newestPost.author_name}: ${newestPost.text || '📷 Photo'}`,
+                  icon: '/pepper.png',
+                })
+              }
+            } else {
+              setFeedUnread(true)
+            }
+          }
+        }
         const newestRep = (reps.reports || []).find(
           (r) => r.status === 'pending'
         )
@@ -465,6 +494,10 @@ export default function App() {
                   setCallsUnread(false)
                   markChatRead('calls')
                 }
+                if (t.id === 'feed') {
+                  setFeedUnread(false)
+                  markChatRead('feed')
+                }
               }}
             >
               {t.label}
@@ -475,6 +508,7 @@ export default function App() {
                 <span className="tab-dot" />
               )}
               {t.id === 'calls' && callsUnread && <span className="tab-dot" />}
+              {t.id === 'feed' && feedUnread && <span className="tab-dot" />}
             </button>
           ))}
         </nav>
@@ -506,6 +540,7 @@ export default function App() {
             itemsKey="announcements"
           />
         )}
+        {tab === 'feed' && <Feed me={me} users={users} />}
         {tab === 'calls' && <CallLog me={me} onCall={setCallPeer} />}
         {tab === 'reports' && me.admin && (
           <Reports me={me} users={users} onRefresh={loadUsers} />
