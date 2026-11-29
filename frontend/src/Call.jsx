@@ -67,6 +67,7 @@ export default function CallManager({ me, outgoing, onDone }) {
   const streamRef = useRef(null)
   const remoteStreamRef = useRef(null)
   const remoteRef = useRef(null)
+  const audioRef = useRef(null)
   const localRef = useRef(null)
   const videoSenderRef = useRef(null)
   const camTrackRef = useRef(null)
@@ -169,10 +170,15 @@ export default function CallManager({ me, outgoing, onDone }) {
         remoteStreamRef.current = e.streams[0]
         if (remoteRef.current) {
           remoteRef.current.srcObject = e.streams[0]
+          remoteRef.current.muted = true // audio plays via <audio> below
+          remoteRef.current.play().catch(() => {})
+        }
+        if (audioRef.current) {
+          audioRef.current.srcObject = e.streams[0]
           // Autoplay policies can block audio with sound — if play()
           // is rejected we show a "tap to hear" button (user gesture
           // unlocks it).
-          remoteRef.current
+          audioRef.current
             .play()
             .then(() => setAudioBlocked(false))
             .catch(() => setAudioBlocked(true))
@@ -432,13 +438,33 @@ export default function CallManager({ me, outgoing, onDone }) {
 
   // Reattach remote stream if tracks arrived before the element mounted.
   useEffect(() => {
-    if (remoteRef.current && remoteStreamRef.current) {
+    if (!remoteStreamRef.current) return
+    if (remoteRef.current) {
       remoteRef.current.srcObject = remoteStreamRef.current
-      remoteRef.current
+      remoteRef.current.muted = true
+      remoteRef.current.play().catch(() => {})
+    }
+    if (audioRef.current) {
+      audioRef.current.srcObject = remoteStreamRef.current
+      audioRef.current
         .play()
         .then(() => setAudioBlocked(false))
         .catch(() => setAudioBlocked(true))
     }
+  }, [active])
+
+  // Any tap during the call retries audio playback — self-heals when a
+  // browser blocked it for lack of a recent-enough gesture.
+  useEffect(() => {
+    if (!active) return
+    const retry = () => {
+      audioRef.current
+        ?.play()
+        .then(() => setAudioBlocked(false))
+        .catch(() => {})
+    }
+    document.addEventListener('pointerdown', retry)
+    return () => document.removeEventListener('pointerdown', retry)
   }, [active])
 
   // Ringback tone while the other side hasn't picked up yet.
@@ -606,10 +632,12 @@ export default function CallManager({ me, outgoing, onDone }) {
       )}
       {active && (
         <div className="call-overlay video">
+          <audio ref={audioRef} autoPlay playsInline className="remote-hidden" />
           <video
             ref={remoteRef}
             autoPlay
             playsInline
+            muted
             className={active.video ? 'remote-video' : 'remote-hidden'}
           />
           {active.video ? (
@@ -642,7 +670,7 @@ export default function CallManager({ me, outgoing, onDone }) {
             <button
               className="tap-hear"
               onClick={() =>
-                remoteRef.current
+                audioRef.current
                   ?.play()
                   .then(() => setAudioBlocked(false))
                   .catch(() => {})
