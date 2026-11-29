@@ -2,7 +2,29 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { playDing, startRing, stopRing } from './sound'
 
-const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
+// STUN alone can't connect through strict NATs/cellular — the TURN
+// relays (free Open Relay tier) keep calls working across networks.
+const RTC_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    {
+      urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+  ],
+}
 const RING_FRESH_SEC = 45 // ignore ringing calls older than this
 
 /**
@@ -20,6 +42,7 @@ export default function CallManager({ me, outgoing, onDone }) {
   const [sharing, setSharing] = useState(false)
   const [handUp, setHandUp] = useState(false)
   const [remoteHand, setRemoteHand] = useState(false)
+  const [callError, setCallError] = useState(null)
   const [chatOpen, setChatOpen] = useState(false)
   const [callChat, setCallChat] = useState([])
   const [chatDraft, setChatDraft] = useState('')
@@ -70,6 +93,7 @@ export default function CallManager({ me, outgoing, onDone }) {
     setChatOpen(false)
     setCallChat([])
     setChatDraft('')
+    setCallError(null)
     onDone?.()
   }, [onDone])
 
@@ -86,6 +110,12 @@ export default function CallManager({ me, outgoing, onDone }) {
     },
     [stopAll]
   )
+
+  const fail = (msg) => {
+    setCallError(msg)
+    setTimeout(() => setCallError(null), 4500)
+    stopAll()
+  }
 
   const getMedia = async (video) => {
     if (video) {
@@ -227,12 +257,16 @@ export default function CallManager({ me, outgoing, onDone }) {
           }
           setRemoteHand(Boolean(c[remoteHand]))
           setCallChat(c.chat || [])
-          const list = c[remoteKey] || []
-          for (; consumed < list.length; consumed++) {
-            try {
-              await pcRef.current?.addIceCandidate(list[consumed])
-            } catch {
-              // malformed/duplicate candidate — skip
+          // Don't drain candidates until the remote description is set —
+          // addIceCandidate before that throws and the candidate is lost.
+          if (pcRef.current?.remoteDescription) {
+            const list = c[remoteKey] || []
+            for (; consumed < list.length; consumed++) {
+              try {
+                await pcRef.current?.addIceCandidate(list[consumed])
+              } catch {
+                // malformed/duplicate candidate — skip
+              }
             }
           }
         } catch {
@@ -294,8 +328,14 @@ export default function CallManager({ me, outgoing, onDone }) {
           video: Boolean(outgoing.video),
         })
         pollCall(id, 'cand_callee', 'hand_callee', 'caller')
-      } catch {
-        if (!cancelled) stopAll()
+      } catch (err) {
+        if (!cancelled) {
+          fail(
+            err?.name === 'NotAllowedError'
+              ? 'Microphone blocked — allow mic access and try again'
+              : "Couldn't start the call — try again"
+          )
+        }
       }
     })()
     return () => {
@@ -324,8 +364,12 @@ export default function CallManager({ me, outgoing, onDone }) {
         video: Boolean(call.video),
       })
       pollCall(call.id, 'cand_caller', 'hand_caller', 'callee')
-    } catch {
-      stopAll()
+    } catch (err) {
+      fail(
+        err?.name === 'NotAllowedError'
+          ? 'Microphone blocked — allow mic access and try again'
+          : "Couldn't join the call — try again"
+      )
     }
   }
 
@@ -485,6 +529,14 @@ export default function CallManager({ me, outgoing, onDone }) {
 
   return (
     <>
+      {callError && (
+        <div className="call-overlay">
+          <div className="call-card">
+            <div className="call-icon">⚠️</div>
+            <div className="call-name">{callError}</div>
+          </div>
+        </div>
+      )}
       {incoming && (
         <div className="call-overlay">
           <div className="call-card">
