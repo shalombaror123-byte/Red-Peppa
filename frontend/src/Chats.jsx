@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, mediaUrl } from './api'
 import { compressImage } from './image'
+import { openChatId } from './state'
 import { fmtLastSeen, fmtLastSeenShort, fmtTime } from './time'
 
 const POLL_MS = 2000
@@ -58,6 +59,7 @@ function VoiceMsg({ msg }) {
   const [playing, setPlaying] = useState(false)
   const [pos, setPos] = useState(0)
   const [dur, setDur] = useState(0)
+  const [speed, setSpeed] = useState(1)
   const wave = msg.wave?.length ? msg.wave : DEFAULT_WAVE
 
   useEffect(() => {
@@ -92,6 +94,12 @@ function VoiceMsg({ msg }) {
 
   const playedBars = dur ? Math.floor((pos / dur) * wave.length) : 0
 
+  const cycleSpeed = () => {
+    const next = speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1
+    setSpeed(next)
+    if (audioRef.current) audioRef.current.playbackRate = next
+  }
+
   return (
     <div className="voice-msg">
       <audio ref={audioRef} src={mediaUrl(msg.media)} preload="metadata" />
@@ -107,7 +115,54 @@ function VoiceMsg({ msg }) {
           />
         ))}
       </span>
+      <button
+        type="button"
+        className={speed === 1 ? 'voice-speed' : 'voice-speed on'}
+        onClick={cycleSpeed}
+        title="Playback speed"
+      >
+        {speed}×
+      </button>
       <span className="voice-dur">{fmtSecs(playing ? pos : dur)}</span>
+    </div>
+  )
+}
+
+function PollMsg({ msg, meId, onVote }) {
+  const poll = msg.poll
+  if (!poll) return null
+  const votes = poll.votes || {}
+  const total = Object.keys(votes).length
+  const counts = poll.options.map(
+    (_, i) => Object.values(votes).filter((v) => v === i).length
+  )
+  const mine = votes[meId]
+  return (
+    <div className="poll">
+      <div className="poll-q">📊 {poll.question}</div>
+      {poll.options.map((o, i) => (
+        <button
+          key={i}
+          type="button"
+          className={mine === i ? 'poll-opt mine' : 'poll-opt'}
+          onClick={() => onVote(i)}
+        >
+          <span
+            className="poll-fill"
+            style={{
+              width: `${total ? Math.round((counts[i] / total) * 100) : 0}%`,
+            }}
+          />
+          <span className="poll-label">
+            {mine === i ? '✓ ' : ''}
+            {o}
+          </span>
+          <span className="poll-count">{counts[i]}</span>
+        </button>
+      ))}
+      <div className="poll-meta">
+        {total} vote{total === 1 ? '' : 's'}
+      </div>
     </div>
   )
 }
@@ -136,6 +191,9 @@ function ChatList({ me, onOpen, unread, openId }) {
   const [error, setError] = useState(null)
   const [menuFor, setMenuFor] = useState(null)
   const [showArchived, setShowArchived] = useState(false)
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState(null)
+  const searchTimer = useRef(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -170,8 +228,62 @@ function ChatList({ me, onOpen, unread, openId }) {
     }
   }
 
+  // Debounced message search while the box has text.
+  useEffect(() => {
+    clearTimeout(searchTimer.current)
+    if (!query.trim()) {
+      setResults(null)
+      return
+    }
+    searchTimer.current = setTimeout(async () => {
+      try {
+        const d = await api.searchMessages(me.id, query)
+        setResults(d.results || [])
+      } catch {
+        setResults([])
+      }
+    }, 300)
+    return () => clearTimeout(searchTimer.current)
+  }, [query, me.id])
+
+  const openResult = (r) => {
+    setQuery('')
+    setResults(null)
+    onOpen({
+      id: r.chat_id,
+      name: r.chat_name,
+      group: r.chat_id === 'group',
+      saved: r.chat_id === me.id,
+    })
+  }
+
+  const searchBox = (
+    <input
+      className="chat-search"
+      type="text"
+      placeholder="🔍 Search messages…"
+      value={query}
+      onChange={(e) => setQuery(e.target.value)}
+    />
+  )
+
   if (error) return <div className="banner error">{error}</div>
-  if (!chats) return <p className="muted">Loading…</p>
+  if (!chats) {
+    return (
+      <div className="chat-list">
+        {searchBox}
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="chat-item skeleton">
+            <span className="avatar skel" />
+            <span className="chat-item-body">
+              <span className="skel-line w60" />
+              <span className="skel-line w80" />
+            </span>
+          </div>
+        ))}
+      </div>
+    )
+  }
 
   const visible = chats.filter((c) => !c.archived)
   const archived = chats.filter((c) => c.archived)
@@ -187,14 +299,16 @@ function ChatList({ me, onOpen, unread, openId }) {
         onClick={() => onOpen(c)}
       >
         <span
-          className={`avatar ${c.group ? 'group' : ''}`}
+          className={`avatar ${c.group ? 'group' : ''} ${c.saved ? 'saved' : ''}`}
           style={
-            !c.group && !c.avatar
+            !c.group && !c.saved && !c.avatar
               ? { background: avatarColor(c.name) }
               : undefined
           }
         >
-          {c.avatar ? (
+          {c.saved ? (
+            '⭐'
+          ) : c.avatar ? (
             <img src={mediaUrl(c.avatar)} alt="" className="avatar-img" />
           ) : c.group ? (
             '👥'
@@ -207,7 +321,7 @@ function ChatList({ me, onOpen, unread, openId }) {
             {c.name}
             {c.pinned && <span className="chat-flag">📌</span>}
             {c.muted && <span className="chat-flag">🔇</span>}
-            {!c.group && c.last_seen > 0 && (
+            {!c.group && !c.saved && c.last_seen > 0 && (
               <small
                 className={
                   Date.now() / 1000 - c.last_seen < 75
@@ -219,7 +333,9 @@ function ChatList({ me, onOpen, unread, openId }) {
                 · {fmtLastSeenShort(c.last_seen)}
               </small>
             )}
-            {unread?.has(c.id) && <span className="unread-dot" />}
+            {(c.unread > 0 || unread?.has(c.id)) && (
+              <span className="unread-pill">{c.unread > 0 ? c.unread : ''}</span>
+            )}
           </span>
           <span className="chat-item-last">
             {c.last_mine && (
@@ -231,7 +347,9 @@ function ChatList({ me, onOpen, unread, openId }) {
                 ? '🎤 Voice message'
                 : c.last_kind === 'file'
                   ? `📄 ${c.last_text || 'File'}`
-                  : c.last_text || 'Say hi!'}
+                  : c.last_kind === 'poll'
+                    ? '📊 Poll'
+                    : c.last_text || 'Say hi!'}
           </span>
         </span>
         {c.last_ts > 0 && (
@@ -267,6 +385,33 @@ function ChatList({ me, onOpen, unread, openId }) {
 
   return (
     <div className="chat-list">
+      {searchBox}
+      {results !== null ? (
+        <>
+          {results.map((r) => (
+            <button
+              key={r.id}
+              className="chat-item"
+              onClick={() => openResult(r)}
+            >
+              <span className="chat-item-body">
+                <span className="chat-item-name">
+                  {r.chat_name}
+                  <small className="presence"> · {r.sender_name}</small>
+                </span>
+                <span className="chat-item-last">{r.text}</span>
+              </span>
+              <span className="chat-item-time">{fmtTime(r.ts)}</span>
+            </button>
+          ))}
+          {results.length === 0 && (
+            <p className="muted" style={{ padding: '8px 14px' }}>
+              No messages match "{query}"
+            </p>
+          )}
+        </>
+      ) : (
+        <>
       {archived.length > 0 && (
         <button
           className="chat-item archived-row"
@@ -285,6 +430,8 @@ function ChatList({ me, onOpen, unread, openId }) {
       )}
       {showArchived && archived.map(renderChat)}
       {visible.map(renderChat)}
+        </>
+      )}
     </div>
   )
 }
@@ -322,7 +469,11 @@ const avatarColor = (name) => {
 
 function ChatWindow({ me, chat, onBack, onCall }) {
   const [messages, setMessages] = useState([])
-  const [text, setText] = useState('')
+  const [text, setText] = useState(
+    () => localStorage.getItem(`rp-draft-${chat.id}`) || ''
+  )
+  const textRef = useRef(text)
+  textRef.current = text
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -332,6 +483,9 @@ function ChatWindow({ me, chat, onBack, onCall }) {
   const [reactFor, setReactFor] = useState(null)
   const [replyTo, setReplyTo] = useState(null)
   const [seenInfo, setSeenInfo] = useState(null)
+  const [pollOpen, setPollOpen] = useState(false)
+  const [pollQ, setPollQ] = useState('')
+  const [pollOpts, setPollOpts] = useState(['', ''])
   const [gifQuery, setGifQuery] = useState('')
   const [gifResults, setGifResults] = useState(null)
   const [gifFail, setGifFail] = useState(false)
@@ -343,6 +497,16 @@ function ChatWindow({ me, chat, onBack, onCall }) {
     }
   })
   const gifSearchTimer = useRef(null)
+
+  // Auto-saved drafts — keep half-typed messages when switching chats.
+  useEffect(() => {
+    setText(localStorage.getItem(`rp-draft-${chat.id}`) || '')
+    return () => {
+      const v = textRef.current.trim()
+      if (v) localStorage.setItem(`rp-draft-${chat.id}`, textRef.current)
+      else localStorage.removeItem(`rp-draft-${chat.id}`)
+    }
+  }, [chat.id])
   const [typing, setTyping] = useState([])
   const [peerSeen, setPeerSeen] = useState(chat.last_seen || 0)
   const [callMenu, setCallMenu] = useState(false)
@@ -400,6 +564,7 @@ function ChatWindow({ me, chat, onBack, onCall }) {
     const trimmed = text.trim()
     if (!trimmed) return
     setText('')
+    localStorage.removeItem(`rp-draft-${chat.id}`)
     try {
       if (editing) {
         await api.editMessage(editing.id, { text: trimmed })
@@ -436,6 +601,35 @@ function ChatWindow({ me, chat, onBack, onCall }) {
       setError(err.message)
     } finally {
       setBusy(false)
+    }
+  }
+
+  const vote = async (msgId, option) => {
+    try {
+      await api.votePoll(msgId, me.id, option)
+      await refresh()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const sendPoll = async () => {
+    const options = pollOpts.map((o) => o.trim()).filter(Boolean)
+    if (!pollQ.trim() || options.length < 2) return
+    setPollOpen(false)
+    try {
+      await api.sendMessage({
+        sender: me.id,
+        to: chat.id,
+        text: '',
+        kind: 'poll',
+        poll: { question: pollQ.trim(), options },
+      })
+      setPollQ('')
+      setPollOpts(['', ''])
+      await refresh()
+    } catch (err) {
+      setError(err.message)
     }
   }
 
@@ -920,6 +1114,9 @@ function ChatWindow({ me, chat, onBack, onCall }) {
                 <span className="file-dl">⬇</span>
               </button>
             )}
+            {m.kind === 'poll' && (
+              <PollMsg msg={m} meId={me.id} onVote={(i) => vote(m.id, i)} />
+            )}
             {m.kind === 'sticker' ? (
               <div className="bubble-sticker">{m.text}</div>
             ) : (
@@ -963,8 +1160,64 @@ function ChatWindow({ me, chat, onBack, onCall }) {
 
       {error && <div className="banner error">{error}</div>}
 
+      {pollOpen && (
+        <div className="call-overlay" onClick={() => setPollOpen(false)}>
+          <div className="call-card poll-card" onClick={(e) => e.stopPropagation()}>
+            <h3 className="poll-title">📊 New poll</h3>
+            <input
+              className="poll-input"
+              placeholder="Ask a question…"
+              value={pollQ}
+              onChange={(e) => setPollQ(e.target.value)}
+              autoFocus
+            />
+            {pollOpts.map((o, i) => (
+              <input
+                key={i}
+                className="poll-input"
+                placeholder={`Option ${i + 1}`}
+                value={o}
+                onChange={(e) =>
+                  setPollOpts(
+                    pollOpts.map((x, j) => (j === i ? e.target.value : x))
+                  )
+                }
+              />
+            ))}
+            {pollOpts.length < 8 && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => setPollOpts([...pollOpts, ''])}
+              >
+                + Add option
+              </button>
+            )}
+            <div className="poll-actions">
+              <button className="link" onClick={() => setPollOpen(false)}>
+                Cancel
+              </button>
+              <button
+                className="primary"
+                disabled={
+                  !pollQ.trim() ||
+                  pollOpts.filter((o) => o.trim()).length < 2
+                }
+                onClick={sendPoll}
+              >
+                Send poll
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {typing.length > 0 && (
         <div className="typing-line">
+          <span className="tdots">
+            <i />
+            <i />
+            <i />
+          </span>
           {typing.join(', ')} {typing.length === 1 ? 'is' : 'are'} typing…
         </div>
       )}
@@ -1160,11 +1413,22 @@ function ChatWindow({ me, chat, onBack, onCall }) {
             type="button"
             className="link"
             onClick={() => fileRef.current?.click()}
-            aria-label="Send a photo"
+            aria-label="Send a photo or file"
             disabled={busy}
           >
             📎
           </button>
+          {chat.group && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => setPollOpen(true)}
+              aria-label="Create a poll"
+              disabled={busy}
+            >
+              📊
+            </button>
+          )}
           <button
             type="button"
             className="link"
@@ -1217,13 +1481,29 @@ function ChatWindow({ me, chat, onBack, onCall }) {
   )
 }
 
-export default function Chats({ me, onChatRead, unread, onCall }) {
+export default function Chats({ me, onChatRead, unread, onCall, requestOpen, onRequestHandled }) {
   const [openChat, setOpenChat] = useState(null)
 
   const open = (c) => {
     setOpenChat(c)
     onChatRead?.(c.id)
   }
+
+  // Let App.jsx (toast taps) / Home.jsx (fav chips) open a chat directly.
+  useEffect(() => {
+    if (requestOpen && requestOpen.id !== openChat?.id) {
+      open(requestOpen)
+    }
+    if (requestOpen) onRequestHandled?.()
+  }, [requestOpen])
+
+  // Expose which chat is open so the notifier can suppress its toasts.
+  useEffect(() => {
+    openChatId.current = openChat?.id || null
+    return () => {
+      openChatId.current = null
+    }
+  }, [openChat])
 
   return (
     <div className={openChat ? 'chat-split has-open' : 'chat-split'}>

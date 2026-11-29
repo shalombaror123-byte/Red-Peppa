@@ -70,6 +70,13 @@ export const api = {
   endCall: (id) => request(`/calls/${id}/end`, { method: 'POST' }),
   getCallLog: (userId) => request(`/calls/log/${userId}`),
   gifSearch: (q) => request(`/gifs/search?q=${encodeURIComponent(q)}`),
+  votePoll: (id, user, option) =>
+    request(`/messages/${id}/vote`, {
+      method: 'POST',
+      body: JSON.stringify({ user, option }),
+    }),
+  searchMessages: (me, q) =>
+    request(`/messages/search?me=${me}&q=${encodeURIComponent(q)}`),
   setChatPref: (uid, chat, key, on) =>
     request(`/users/${uid}/chat-pref`, {
       method: 'POST',

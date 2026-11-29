@@ -10,6 +10,8 @@ import Birthdays from './Birthdays'
 import Reports from './Reports'
 import CallManager from './Call'
 import CallLog from './CallLog'
+import Home from './Home'
+import { openChatId } from './state'
 import { playDing, resumeAudio } from './sound'
 import './App.css'
 
@@ -38,6 +40,7 @@ function ModeTabs({ theme, onToggle }) {
 }
 
 const TABS = [
+  { id: 'home', label: 'Home' },
   { id: 'chats', label: 'Chats' },
   { id: 'calls', label: 'Calls' },
   { id: 'important', label: 'Important' },
@@ -53,7 +56,10 @@ const TABS = [
 export default function App() {
   const [users, setUsers] = useState(null)
   const [me, setMe] = useState(null)
-  const [tab, setTab] = useState('chats')
+  const [tab, setTab] = useState('home')
+  const [openChatReq, setOpenChatReq] = useState(null)
+  const [toasts, setToasts] = useState([])
+  const [offline, setOffline] = useState(!navigator.onLine)
   const [annUnread, setAnnUnread] = useState(false)
   const [repUnread, setRepUnread] = useState(false)
   const [callsUnread, setCallsUnread] = useState(false)
@@ -117,7 +123,7 @@ export default function App() {
     localStorage.removeItem(STORAGE_KEY)
     localStorage.removeItem('rp-token')
     setMe(null)
-    setTab('chats')
+    setTab('home')
   }, [])
 
   const [menuOpen, setMenuOpen] = useState(false)
@@ -316,8 +322,31 @@ export default function App() {
           const prev = map[c.id]
           map[c.id] = c.last_ts
           if (prev === undefined || c.last_ts <= prev || c.last_mine) continue
+          const focused =
+            document.visibilityState === 'visible' && document.hasFocus()
+          if (focused && openChatId.current !== c.id && !c.muted) {
+            const toast = {
+              id: `${c.id}-${c.last_ts}`,
+              chat: c,
+              text:
+                c.last_kind === 'image'
+                  ? '📷 Photo'
+                  : c.last_kind === 'audio'
+                    ? '🎤 Voice message'
+                    : c.last_kind === 'file'
+                      ? `📄 ${c.last_text || 'File'}`
+                      : c.last_kind === 'poll'
+                        ? '📊 Poll'
+                        : c.last_text,
+            }
+            setToasts((ts) => [...ts.slice(-3), toast])
+            setTimeout(
+              () => setToasts((ts) => ts.filter((t) => t.id !== toast.id)),
+              4500
+            )
+          }
           if (!c.muted) playDing()
-          if (!(document.visibilityState === 'visible' && document.hasFocus())) {
+          if (!focused) {
             unreadChats.current.add(c.id)
             setBadge(unreadChats.current.size)
             if (
@@ -343,6 +372,24 @@ export default function App() {
       clearInterval(t)
     }
   }, [me])
+
+  // Connection indicator — show a banner when the network drops.
+  useEffect(() => {
+    const off = () => setOffline(true)
+    const on = () => setOffline(false)
+    window.addEventListener('offline', off)
+    window.addEventListener('online', on)
+    return () => {
+      window.removeEventListener('offline', off)
+      window.removeEventListener('online', on)
+    }
+  }, [])
+
+  // Open a chat from a toast tap or the Home dashboard.
+  const openChatFrom = useCallback((chat) => {
+    setTab('chats')
+    setOpenChatReq(chat)
+  }, [])
 
   // Browsers only allow audio after a user gesture — resume the shared
   // context on any tap so the first ding isn't silent.
@@ -433,13 +480,21 @@ export default function App() {
         </nav>
       </header>
 
+      {offline && (
+        <div className="offline-banner">📡 No connection — retrying…</div>
+      )}
       <main className="tab-content" key={tab}>
+        {tab === 'home' && (
+          <Home me={me} onOpenChat={openChatFrom} onGo={setTab} />
+        )}
         {tab === 'chats' && (
           <Chats
             me={me}
             onChatRead={markChatRead}
             unread={unreadChats.current}
             onCall={setCallPeer}
+            requestOpen={openChatReq}
+            onRequestHandled={() => setOpenChatReq(null)}
           />
         )}
         {tab === 'important' && (
@@ -488,6 +543,23 @@ export default function App() {
         {tab === 'jokes' && <Jokes me={me} />}
         {tab === 'birthdays' && <Birthdays />}
       </main>
+      {toasts.length > 0 && (
+        <div className="toasts">
+          {toasts.map((t) => (
+            <button
+              key={t.id}
+              className="toast"
+              onClick={() => {
+                setToasts((ts) => ts.filter((x) => x.id !== t.id))
+                openChatFrom(t.chat)
+              }}
+            >
+              <strong>{t.chat.name}</strong>
+              <span className="toast-body">{t.text}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <CallManager
         me={me}
         outgoing={callPeer}

@@ -254,6 +254,7 @@ class MessageIn(BaseModel):
     kind: str = Field(default="text", max_length=10)
     media: str = Field(default="", max_length=2000)
     file_name: str = Field(default="", max_length=200)
+    poll: Optional[dict] = None  # {question, options[]} for kind="poll"
     wave: Optional[list[float]] = None  # amplitude bars for audio messages
     reply_to: Optional[dict] = None  # {name, text} snapshot of quoted message
 
@@ -602,14 +603,13 @@ def send_message(msg: MessageIn, request: Request):
         assert_not_banned(sender)
         rate_check(f"msg:{msg.sender}", 8, 10)
         touch_user(data, msg.sender)
-        if msg.to == msg.sender:
-            raise HTTPException(status_code=400, detail="Can't message yourself")
         if msg.to != "group":
             get_user_or_404(data, msg.to)
         text = msg.text.strip()
         kind = (
             msg.kind
-            if msg.kind in ("text", "image", "sticker", "audio", "file")
+            if msg.kind
+            in ("text", "image", "sticker", "audio", "file", "poll")
             else "text"
         )
         media = msg.media.strip()
@@ -634,12 +634,26 @@ def send_message(msg: MessageIn, request: Request):
             raise HTTPException(
                 status_code=429, detail="Same message sent twice"
             )
+        poll_rec = None
+        if kind == "poll":
+            p = msg.poll or {}
+            question = str(p.get("question", "")).strip()[:200]
+            options = [
+                str(o).strip()[:80] for o in p.get("options", []) if str(o).strip()
+            ][:8]
+            if not question or len(options) < 2:
+                raise HTTPException(
+                    status_code=400,
+                    detail="A poll needs a question and 2+ options",
+                )
+            poll_rec = {"question": question, "options": options, "votes": {}}
         record = {
             "id": new_id(),
             "sender": msg.sender,
             "to": msg.to,
             "text": text,
             "kind": kind,
+            "poll": poll_rec,
             "file_name": msg.file_name.strip() if kind == "file" else "",
             "media": media if kind in ("image", "audio", "file") else "",
             "wave": [
@@ -728,16 +742,24 @@ def chat_list(user_id: str, request: Request):
     last_group = None
     last_dm: dict[str, dict] = {}
     last_active: dict[str, float] = {}
+    unread: dict[str, int] = {}
     for m in data["messages"]:
         last_active[m["sender"]] = max(
             last_active.get(m["sender"], 0), m["ts"]
         )
+        seen_by = m.get("seen_by", {})
         if m["to"] == "group":
             last_group = m
+            if m["sender"] != user_id and user_id not in seen_by:
+                unread["group"] = unread.get("group", 0) + 1
+        elif m["sender"] == user_id and m["to"] == user_id:
+            last_dm[user_id] = m  # Saved Messages (self-chat)
         elif m["sender"] == user_id:
             last_dm[m["to"]] = m
         elif m["to"] == user_id:
             last_dm[m["sender"]] = m
+            if user_id not in seen_by:
+                unread[m["sender"]] = unread.get(m["sender"], 0) + 1
 
     all_ids = set(users)
     chats = []
@@ -760,8 +782,30 @@ def chat_list(user_id: str, request: Request):
                 "muted": uid in muted,
                 "archived": uid in archived,
                 "avatar": u.get("avatar", ""),
+                "unread": min(unread.get(uid, 0), 99),
             }
         )
+    # Saved Messages — a chat with yourself, like WhatsApp's "You".
+    last_self = last_dm.get(user_id)
+    chats.append(
+        {
+            "id": user_id,
+            "name": "Saved Messages",
+            "group": False,
+            "saved": True,
+            "last_text": last_self["text"] if last_self else "",
+            "last_ts": last_self["ts"] if last_self else 0,
+            "last_kind": last_self.get("kind", "text") if last_self else "text",
+            "last_mine": True,
+            "seen": True,
+            "last_seen": 0,
+            "pinned": user_id in pinned,
+            "muted": user_id in muted,
+            "archived": user_id in archived,
+            "avatar": "",
+            "unread": 0,
+        }
+    )
     group_seen = bool(
         last_group
         and last_group["sender"] == user_id
@@ -783,6 +827,7 @@ def chat_list(user_id: str, request: Request):
             "pinned": "group" in pinned,
             "muted": "group" in muted,
             "archived": "group" in archived,
+            "unread": min(unread.get("group", 0), 99),
         },
     )
     chats.sort(key=lambda c: (not c["pinned"], -c["last_ts"]))
@@ -1036,6 +1081,81 @@ def react_message(message_id: str, body: ReactIn, request: Request):
         reactions.append({"user": body.user, "emoji": body.emoji})
         save_data(data)
         return msg
+
+
+class VoteIn(BaseModel):
+    user: str
+    option: int = Field(ge=0, le=7)
+
+
+@app.post("/api/messages/{message_id}/vote")
+def vote_poll(message_id: str, body: VoteIn, request: Request):
+    """Cast/change a vote on a poll message."""
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != body.user:
+            raise HTTPException(status_code=403, detail="Not your account")
+        msg = next(
+            (m for m in data["messages"] if m["id"] == message_id), None
+        )
+        if msg is None or msg.get("kind") != "poll" or not msg.get("poll"):
+            raise HTTPException(status_code=404, detail="Poll not found")
+        if body.option >= len(msg["poll"]["options"]):
+            raise HTTPException(status_code=400, detail="Bad option")
+        msg["poll"].setdefault("votes", {})[body.user] = body.option
+        save_data(data)
+        return msg
+
+
+@app.get("/api/messages/search")
+def search_messages(request: Request, me: str = "", q: str = ""):
+    """Search the messages this user can see (group + their DMs)."""
+    data = load_data()
+    actor = auth_any(data, request)
+    if actor["id"] != me:
+        raise HTTPException(status_code=403, detail="Not your account")
+    query = q.strip().lower()
+    if len(query) < 2:
+        return {"results": []}
+    users = {u["id"]: u for u in data["users"]}
+    names = {uid: u["name"] for uid, u in users.items()}
+    results = []
+    for m in reversed(data["messages"]):
+        in_group = m["to"] == "group"
+        in_dm = me in (m["sender"], m["to"])
+        if not in_group and not in_dm:
+            continue
+        hay = " ".join(
+            filter(None, [m.get("text"), m.get("file_name"),
+                          (m.get("poll") or {}).get("question")])
+        ).lower()
+        if query not in hay:
+            continue
+        if in_group:
+            chat_id, chat_name = "group", "Class Group"
+        else:
+            other = m["to"] if m["sender"] == me else m["sender"]
+            chat_id = other
+            chat_name = (
+                "Saved Messages"
+                if other == me
+                else names.get(other, "?")
+            )
+        results.append(
+            {
+                "id": m["id"],
+                "chat_id": chat_id,
+                "chat_name": chat_name,
+                "sender_name": names.get(m["sender"], "?"),
+                "text": m.get("text") or m.get("file_name") or "📷 Photo",
+                "kind": m.get("kind", "text"),
+                "ts": m["ts"],
+            }
+        )
+        if len(results) >= 30:
+            break
+    return {"results": results}
 
 
 # ---------- gif search (proxied so the key isn't in the bundle) ----------
