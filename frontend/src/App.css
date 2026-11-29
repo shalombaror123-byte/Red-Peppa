@@ -2901,3 +2901,51 @@ button.home-row:hover {
 .call-msg.missed {
   color: var(--red);
 }
+
+/* ---- in-call mic diagnostics ---- */
+
+.mic-meter {
+  display: inline-flex;
+  width: 56px;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+  align-self: center;
+}
+
+.mic-meter i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.12s ease-out;
+}
+
+.mic-pick {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 0.8rem;
+  max-width: 140px;
+  cursor: pointer;
+}
+
+.mic-pick option {
+  color: #000;
+}
+
+.mic-warn {
+  position: absolute;
+  bottom: 160px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(229, 57, 53, 0.92);
+  color: #fff;
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 0.85rem;
+  max-width: 320px;
+  text-align: center;
+}

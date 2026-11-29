@@ -60,6 +60,10 @@ export default function CallManager({ me, outgoing, onDone }) {
   const [callError, setCallError] = useState(null)
   const [iceState, setIceState] = useState('')
   const [audioBlocked, setAudioBlocked] = useState(false)
+  const [micLevel, setMicLevel] = useState(0)
+  const [mics, setMics] = useState([])
+  const [micId, setMicId] = useState('')
+  const [micMutedWarn, setMicMutedWarn] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
   const [callChat, setCallChat] = useState([])
   const [chatDraft, setChatDraft] = useState('')
@@ -72,6 +76,8 @@ export default function CallManager({ me, outgoing, onDone }) {
   const videoSenderRef = useRef(null)
   const camTrackRef = useRef(null)
   const chatBottomRef = useRef(null)
+  const meterCtxRef = useRef(null)
+  const meterTimerRef = useRef(null)
   const pollRef = useRef(null)
   const ringRef = useRef(null)
   const callIdRef = useRef(null)
@@ -85,6 +91,10 @@ export default function CallManager({ me, outgoing, onDone }) {
   const stopAll = useCallback(() => {
     clearInterval(pollRef.current)
     pollRef.current = null
+    clearInterval(meterTimerRef.current)
+    meterTimerRef.current = null
+    meterCtxRef.current?.close().catch(() => {})
+    meterCtxRef.current = null
     clearTimeout(connTimeoutRef.current)
     connTimeoutRef.current = null
     stopRing(ringRef)
@@ -114,6 +124,9 @@ export default function CallManager({ me, outgoing, onDone }) {
     setCallError(null)
     setIceState('')
     setAudioBlocked(false)
+    setMicLevel(0)
+    setMics([])
+    setMicMutedWarn(false)
     onDone?.()
   }, [onDone])
 
@@ -233,6 +246,37 @@ export default function CallManager({ me, outgoing, onDone }) {
       camTrackRef.current =
         streamRef.current.getVideoTracks()[0] || null
       setCamOn(Boolean(camTrackRef.current))
+
+      // Live mic meter — proves the mic is capturing (or not).
+      try {
+        const mic = streamRef.current.getAudioTracks()[0]
+        if (mic) {
+          setMicMutedWarn(mic.muted)
+          mic.onmute = () => setMicMutedWarn(true)
+          mic.onunmute = () => setMicMutedWarn(false)
+        }
+        meterCtxRef.current = new (window.AudioContext ||
+          window.webkitAudioContext)()
+        const src = meterCtxRef.current.createMediaStreamSource(
+          streamRef.current
+        )
+        const an = meterCtxRef.current.createAnalyser()
+        an.fftSize = 256
+        src.connect(an)
+        const buf = new Uint8Array(an.frequencyBinCount)
+        meterTimerRef.current = setInterval(() => {
+          an.getByteFrequencyData(buf)
+          setMicLevel(buf.reduce((a, b) => a + b, 0) / buf.length / 255)
+        }, 120)
+      } catch {
+        // metering is best-effort
+      }
+      navigator.mediaDevices
+        ?.enumerateDevices()
+        .then((devs) =>
+          setMics(devs.filter((d) => d.kind === 'audioinput'))
+        )
+        .catch(() => {})
       return pc
     },
     [endCall]
@@ -483,6 +527,34 @@ export default function CallManager({ me, outgoing, onDone }) {
     }
   }
 
+  // Swap the live mic for another input (built-in ↔ earbuds) mid-call —
+  // replaceTrack swaps it on the wire without renegotiating.
+  const switchMic = async (deviceId) => {
+    setMicId(deviceId)
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({
+        audio: { deviceId: { exact: deviceId } },
+      })
+      const newTrack = s.getAudioTracks()[0]
+      const old = streamRef.current?.getAudioTracks()[0]
+      const sender = pcRef.current
+        ?.getSenders()
+        .find((x) => x.track?.kind === 'audio')
+      if (sender) await sender.replaceTrack(newTrack)
+      newTrack.enabled = micOn
+      newTrack.onmute = () => setMicMutedWarn(true)
+      newTrack.onunmute = () => setMicMutedWarn(false)
+      setMicMutedWarn(newTrack.muted)
+      if (old) {
+        streamRef.current.removeTrack(old)
+        old.stop()
+      }
+      streamRef.current?.addTrack(newTrack)
+    } catch {
+      // device unavailable — keep the old mic
+    }
+  }
+
   // Upgrade a running voice call to video: add a camera track to the
   // live peer connection and renegotiate through the call doc.
   const switchToVideo = async () => {
@@ -704,10 +776,39 @@ export default function CallManager({ me, outgoing, onDone }) {
               </form>
             </div>
           )}
+          {micMutedWarn && (
+            <div className="mic-warn">
+              ⚠️ Your mic looks muted by the system — check your OS mic
+              settings
+            </div>
+          )}
           <div className="call-controls">
             <button onClick={toggleMic}>
               {micOn ? '🎤 Mute' : '🔇 Unmute'}
             </button>
+            <span className="mic-meter" title="Your mic level">
+              <i
+                style={{
+                  width: `${Math.min(100, Math.round(micLevel * 180))}%`,
+                  background: micOn ? '#4caf50' : '#888',
+                }}
+              />
+            </span>
+            {mics.length > 1 && (
+              <select
+                className="mic-pick"
+                value={micId}
+                onChange={(e) => switchMic(e.target.value)}
+                title="Choose microphone"
+              >
+                <option value="">🎙️ Mic…</option>
+                {mics.map((d, i) => (
+                  <option key={d.deviceId || i} value={d.deviceId}>
+                    {d.label || `Mic ${i + 1}`}
+                  </option>
+                ))}
+              </select>
+            )}
             {active.video ? (
               <>
                 <button
