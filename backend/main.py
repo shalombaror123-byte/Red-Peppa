@@ -225,6 +225,10 @@ def hash_password(password: str, salt: str) -> str:
     ).hex()
 
 
+BOT_ID = "peppabot"
+BOT_NAME = "🎂 Red Peppa"
+
+
 # ---------- models ----------
 
 
@@ -425,6 +429,7 @@ def group_messages(request: Request, since: float = 0, me: str = ""):
         raise HTTPException(status_code=403, detail="Not your account")
     names = {u["id"]: u["name"] for u in data["users"]}
     all_ids = set(names)
+    names[BOT_ID] = BOT_NAME
     changed = touch_user(data, me)
     msgs = []
     for m in data["messages"]:
@@ -679,6 +684,67 @@ def _push_async(recipients: list, payload: dict) -> None:
         ).start()
 
 
+def _check_birthdays() -> None:
+    """Auto-post 🎂 to the group on kids' birthdays. Claims the day
+    atomically (KV setnx / local flag) so it can't double-post, then the
+    actual post + push runs once — triggered by any chat_list poll."""
+    today = date.today()
+    mmdd = today.strftime("%m-%d")
+    if USE_KV:
+        try:
+            r = requests.get(
+                f"{KV_URL}/setnx/bdayfired-{today.isoformat()}/1",
+                headers=_KV_HEADERS,
+                timeout=8,
+            )
+            if r.json().get("result") != 1:  # already fired today
+                return
+        except Exception:
+            return
+    with _lock:
+        data = load_data()
+        if not USE_KV:
+            if data.get("bday_fired") == today.isoformat():
+                return
+            data["bday_fired"] = today.isoformat()
+        kids = [
+            u
+            for u in data["users"]
+            if not u.get("pending") and u.get("birthday") == mmdd
+        ]
+        for u in kids:
+            data["messages"].append(
+                {
+                    "id": new_id(),
+                    "sender": BOT_ID,
+                    "to": "group",
+                    "text": f"🎂 Happy birthday, {u['name']}! 🎉",
+                    "kind": "text",
+                    "poll": None,
+                    "file_name": "",
+                    "media": "",
+                    "wave": [],
+                    "reactions": [],
+                    "reply_to": None,
+                    "ts": now_ts(),
+                }
+            )
+        recipients = [u["id"] for u in data["users"] if not u.get("pending")]
+        save_data(data)
+    if not kids:
+        return
+    names = " and ".join(u["name"] for u in kids)
+    _push_async(
+        recipients,
+        {
+            "title": "🎂 Birthday today!",
+            "body": f"It's {names}'s birthday — wish them a good one! 🎉",
+            "tag": "birthday",
+            "chat": "group",
+        },
+    )
+
+
 class PushSubIn(BaseModel):
     endpoint: str
     keys: dict = Field(default_factory=dict)
@@ -894,6 +960,7 @@ def delete_message(message_id: str, request: Request):
 def chat_list(user_id: str, request: Request):
     """For the chat list tab: every classmate + the group, with the last
     message and unread-ish info (just last message + timestamp)."""
+    _check_birthdays()  # before load_data so a stale snapshot can't wipe it
     data = load_data()
     actor = auth_any(data, request)
     if actor["id"] != user_id:
@@ -1291,6 +1358,7 @@ def search_messages(request: Request, me: str = "", q: str = ""):
         return {"results": []}
     users = {u["id"]: u for u in data["users"]}
     names = {uid: u["name"] for uid, u in users.items()}
+    names[BOT_ID] = BOT_NAME
     results = []
     for m in reversed(data["messages"]):
         in_group = m["to"] == "group"
