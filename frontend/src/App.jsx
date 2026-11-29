@@ -12,6 +12,7 @@ import CallManager from './Call'
 import CallLog from './CallLog'
 import Home from './Home'
 import Feed from './Feed'
+import AI from './AI'
 import { openChatId } from './state'
 import { playDing, resumeAudio } from './sound'
 import './App.css'
@@ -44,6 +45,7 @@ const TABS = [
   { id: 'home', label: 'Home' },
   { id: 'chats', label: 'Chats' },
   { id: 'feed', label: 'Feed' },
+  { id: 'ai', label: '🤖 AI' },
   { id: 'calls', label: 'Calls' },
   { id: 'important', label: 'Important' },
   { id: 'reports', label: 'Reports' },
@@ -541,6 +543,7 @@ export default function App() {
           />
         )}
         {tab === 'feed' && <Feed me={me} users={users} />}
+        {tab === 'ai' && <AI me={me} />}
         {tab === 'calls' && <CallLog me={me} onCall={setCallPeer} />}
         {tab === 'reports' && me.admin && (
           <Reports me={me} users={users} onRefresh={loadUsers} />

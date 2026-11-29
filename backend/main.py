@@ -13,6 +13,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -83,6 +84,7 @@ EMPTY_DATA = {
     "warnings": [],   # {id, user, text, ts, seen}
     "typing": {},     # {chat_id: {user_id: ts}}
     "feed": [],       # {id, author, text, media, ts, likes[], comments[], pinned}
+    "ai_chats": {},   # {user_id: [{role, content, ts}]} Red Peppa AI history
     "blocked_names": [],  # names that can't sign up again
     "signup_code": "",    # when set, new signups must supply it
     "errors": [],     # {ts, path, err} recent server errors (admin only)
@@ -1625,6 +1627,122 @@ def pin_feed(post_id: str, request: Request):
         post["pinned"] = not post.get("pinned", False)
         save_data(data)
     return {"pinned": post["pinned"]}
+
+
+# ---------- Red Peppa AI (proxied chat completions) ----------
+
+AI_SYSTEM = (
+    "You are Red Peppa AI 🌶️, the built-in assistant of Red Peppa, a class "
+    "chat app for school kids. You help with homework, studying, explaining "
+    "concepts simply, and answering questions. Be friendly, encouraging, "
+    "and age-appropriate. Keep answers short (a few sentences or a short "
+    "list) unless asked for detail. Use an occasional emoji."
+)
+
+AI_URL = "https://text.pollinations.ai/openai"
+
+
+@app.get("/api/ai/history")
+def ai_history(request: Request, me: str = ""):
+    data = load_data()
+    actor = auth_any(data, request)
+    if actor["id"] != me:
+        raise HTTPException(status_code=403, detail="Not your account")
+    return {"messages": data.get("ai_chats", {}).get(me, [])}
+
+
+@app.delete("/api/ai/history", status_code=204)
+def ai_clear(request: Request, me: str = ""):
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != me:
+            raise HTTPException(status_code=403, detail="Not your account")
+        data.setdefault("ai_chats", {}).pop(me, None)
+        save_data(data)
+
+
+class AIChatIn(BaseModel):
+    user: str
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@app.post("/api/ai/chat")
+def ai_chat(body: AIChatIn, request: Request):
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != body.user:
+            raise HTTPException(status_code=403, detail="Not your account")
+        assert_not_banned(actor)
+        rate_check(f"ai:{body.user}", 8, 60)
+        history = data.setdefault("ai_chats", {}).setdefault(body.user, [])
+        history.append(
+            {"role": "user", "content": body.text.strip(), "ts": now_ts()}
+        )
+        convo = [{"role": "system", "content": AI_SYSTEM}] + [
+            {"role": m["role"], "content": m["content"]}
+            for m in history[-20:]
+        ]
+        reply = ""
+        for attempt in range(2):
+            try:
+                r = requests.post(
+                    AI_URL,
+                    json={"model": "openai", "messages": convo},
+                    timeout=60,
+                )
+                if r.ok:
+                    reply = (
+                        r.json()
+                        .get("choices", [{}])[0]
+                        .get("message", {})
+                        .get("content", "")
+                        .strip()
+                    )
+                elif r.status_code == 402 and attempt == 0:
+                    # Free tier: 1 reply / 45s per IP — wait out the window once.
+                    m = re.search(r"Retry after (\d+)s", r.text)
+                    time.sleep(min(int(m.group(1)) + 2 if m else 45, 50))
+                    continue
+                if reply:
+                    break
+            except Exception:
+                pass
+            # Fallback: single-prompt GET endpoint.
+            try:
+                from urllib.parse import quote
+
+                flat = (
+                    AI_SYSTEM
+                    + "\n\n"
+                    + "\n".join(
+                        f"{'User' if m['role'] == 'user' else 'AI'}: {m['content']}"
+                        for m in history[-10:]
+                    )
+                    + "\nAI:"
+                )
+                r2 = requests.get(
+                    f"https://text.pollinations.ai/{quote(flat)}",
+                    timeout=60,
+                )
+                if r2.ok:
+                    reply = r2.text.strip()
+            except Exception:
+                pass
+        if not reply:
+            history.pop()  # don't keep a message we couldn't answer
+            save_data(data)
+            raise HTTPException(
+                status_code=502,
+                detail="Red Peppa AI is busy — try again in a moment",
+            )
+        history.append(
+            {"role": "assistant", "content": reply, "ts": now_ts()}
+        )
+        del history[:-60]
+        save_data(data)
+    return {"reply": reply}
 
 
 # ---------- error monitoring ----------

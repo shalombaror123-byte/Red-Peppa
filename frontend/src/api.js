@@ -98,6 +98,13 @@ export const api = {
     }),
   deleteFeed: (id) => request(`/feed/${id}`, { method: 'DELETE' }),
   pinFeed: (id) => request(`/feed/${id}/pin`, { method: 'POST' }),
+  getAIHistory: (me) => request(`/ai/history?me=${me}`),
+  clearAI: (me) => request(`/ai/history?me=${me}`, { method: 'DELETE' }),
+  aiChat: (user, text) =>
+    request('/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify({ user, text }),
+    }),
   offer2Call: (id, body) =>
     request(`/calls/${id}/offer2`, { method: 'POST', body: JSON.stringify(body) }),
   answer2Call: (id, body) =>
