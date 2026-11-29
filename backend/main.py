@@ -1829,6 +1829,68 @@ def ai_image(body: AIImageIn, request: Request):
     return {"image": f"media:{mid}"}
 
 
+AI_DRAFT_SYSTEM = (
+    "You write short chat messages for a class chat app. The user describes "
+    "what they want to say; you output ONLY the finished message text — no "
+    "quotes, no explanation, no preamble. Keep it casual, friendly, and "
+    "short like a real chat message. Match the language the user writes in."
+)
+
+
+class AIDraftIn(BaseModel):
+    user: str
+    prompt: str = Field(min_length=2, max_length=500)
+
+
+@app.post("/api/ai/draft")
+def ai_draft(body: AIDraftIn, request: Request):
+    """One-shot message ghostwriting for the composer — no history kept."""
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != body.user:
+            raise HTTPException(status_code=403, detail="Not your account")
+        assert_not_banned(actor)
+        rate_check(f"ai:{body.user}", 8, 60)
+        reply = ""
+        for attempt in range(2):
+            try:
+                r = requests.post(
+                    AI_URL,
+                    json={
+                        "model": "openai",
+                        "messages": [
+                            {"role": "system", "content": AI_DRAFT_SYSTEM},
+                            {"role": "user", "content": body.prompt.strip()},
+                        ],
+                    },
+                    timeout=60,
+                )
+                if r.ok:
+                    reply = (
+                        r.json()
+                        .get("choices", [{}])[0]
+                        .get("message", {})
+                        .get("content", "")
+                        .strip()
+                        .strip('"')
+                    )
+                elif r.status_code == 402 and attempt == 0:
+                    m = re.search(r"Retry after (\d+)s", r.text)
+                    time.sleep(min(int(m.group(1)) + 2 if m else 45, 50))
+                    continue
+                if reply:
+                    break
+            except Exception:
+                pass
+        if not reply:
+            raise HTTPException(
+                status_code=502,
+                detail="Red Peppa AI is busy — try again in a moment",
+            )
+    return {"text": reply[:2000]}
+
+
 # ---------- error monitoring ----------
 
 

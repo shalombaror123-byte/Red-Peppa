@@ -490,6 +490,9 @@ function ChatWindow({ me, chat, onBack, onCall }) {
   const [pollOpen, setPollOpen] = useState(false)
   const [pollQ, setPollQ] = useState('')
   const [pollOpts, setPollOpts] = useState(['', ''])
+  const [aiOpen, setAiOpen] = useState(false)
+  const [aiPrompt, setAiPrompt] = useState('')
+  const [aiBusy, setAiBusy] = useState(false)
   const [gifQuery, setGifQuery] = useState('')
   const [gifResults, setGifResults] = useState(null)
   const [gifFail, setGifFail] = useState(false)
@@ -807,6 +810,22 @@ function ChatWindow({ me, chat, onBack, onCall }) {
       await refresh()
     } catch (err) {
       setError(err.message)
+    }
+  }
+
+  const aiWrite = async () => {
+    const p = aiPrompt.trim()
+    if (!p || aiBusy) return
+    setAiBusy(true)
+    try {
+      const d = await api.aiDraft(me.id, p)
+      setText(d.text)
+      setAiOpen(false)
+      setAiPrompt('')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setAiBusy(false)
     }
   }
 
@@ -1251,6 +1270,30 @@ function ChatWindow({ me, chat, onBack, onCall }) {
             </button>
           </div>
         )}
+        {aiOpen && (
+          <div className="ai-write-bar">
+            <span className="ai-write-title">✨ What should the message say?</span>
+            <div className="ai-write-row">
+              <input
+                placeholder="e.g. wish Noa happy birthday, apologize for being late…"
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && aiWrite()}
+                autoFocus
+              />
+              <button
+                className="primary"
+                onClick={aiWrite}
+                disabled={aiBusy || !aiPrompt.trim()}
+              >
+                {aiBusy ? 'Writing…' : 'Write it'}
+              </button>
+              <button className="link" onClick={() => setAiOpen(false)}>
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
         {pickerOpen && (
           <div className="emoji-panel">
             <div className="emoji-tabs">
@@ -1443,6 +1486,15 @@ function ChatWindow({ me, chat, onBack, onCall }) {
             disabled={busy}
           >
             GIF
+          </button>
+          <button
+            type="button"
+            className="link"
+            onClick={() => setAiOpen((o) => !o)}
+            aria-label="Write a message with AI"
+            disabled={busy}
+          >
+            ✨
           </button>
           <button
             type="button"

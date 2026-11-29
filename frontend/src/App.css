@@ -2827,3 +2827,38 @@ button.home-row:hover {
   background: var(--red);
   border-color: var(--red);
 }
+
+/* ---- AI message writer ---- */
+
+.ai-write-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-bottom: 8px;
+}
+
+.ai-write-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.ai-write-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.ai-write-row input {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 0.9rem;
+  background: var(--bg);
+  color: var(--ink);
+}

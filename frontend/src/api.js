@@ -110,6 +110,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ user, prompt }),
     }),
+  aiDraft: (user, prompt) =>
+    request('/ai/draft', {
+      method: 'POST',
+      body: JSON.stringify({ user, prompt }),
+    }),
   offer2Call: (id, body) =>
     request(`/calls/${id}/offer2`, { method: 'POST', body: JSON.stringify(body) }),
   answer2Call: (id, body) =>
