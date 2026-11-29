@@ -59,6 +59,7 @@ export default function CallManager({ me, outgoing, onDone }) {
   const [remoteHand, setRemoteHand] = useState(false)
   const [callError, setCallError] = useState(null)
   const [iceState, setIceState] = useState('')
+  const [audioBlocked, setAudioBlocked] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
   const [callChat, setCallChat] = useState([])
   const [chatDraft, setChatDraft] = useState('')
@@ -111,6 +112,7 @@ export default function CallManager({ me, outgoing, onDone }) {
     setChatDraft('')
     setCallError(null)
     setIceState('')
+    setAudioBlocked(false)
     onDone?.()
   }, [onDone])
 
@@ -167,7 +169,13 @@ export default function CallManager({ me, outgoing, onDone }) {
         remoteStreamRef.current = e.streams[0]
         if (remoteRef.current) {
           remoteRef.current.srcObject = e.streams[0]
-          remoteRef.current.play().catch(() => {})
+          // Autoplay policies can block audio with sound — if play()
+          // is rejected we show a "tap to hear" button (user gesture
+          // unlocks it).
+          remoteRef.current
+            .play()
+            .then(() => setAudioBlocked(false))
+            .catch(() => setAudioBlocked(true))
         }
       }
       const onConnected = () => {
@@ -426,7 +434,10 @@ export default function CallManager({ me, outgoing, onDone }) {
   useEffect(() => {
     if (remoteRef.current && remoteStreamRef.current) {
       remoteRef.current.srcObject = remoteStreamRef.current
-      remoteRef.current.play().catch(() => {})
+      remoteRef.current
+        .play()
+        .then(() => setAudioBlocked(false))
+        .catch(() => setAudioBlocked(true))
     }
   }, [active])
 
@@ -627,6 +638,19 @@ export default function CallManager({ me, outgoing, onDone }) {
                 ? `connecting… (${iceState})`
                 : active.status}
           </div>
+          {audioBlocked && (
+            <button
+              className="tap-hear"
+              onClick={() =>
+                remoteRef.current
+                  ?.play()
+                  .then(() => setAudioBlocked(false))
+                  .catch(() => {})
+              }
+            >
+              🔊 Tap to hear
+            </button>
+          )}
           {chatOpen && (
             <div className="call-chat">
               <div className="call-chat-msgs">

@@ -2862,3 +2862,27 @@ button.home-row:hover {
   background: var(--bg);
   color: var(--ink);
 }
+
+/* ---- call audio unblock ---- */
+
+.tap-hear {
+  position: absolute;
+  bottom: 110px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--red);
+  color: #fff;
+  border: none;
+  border-radius: 999px;
+  padding: 12px 22px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+  animation: tapHearPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes tapHearPulse {
+  0%, 100% { transform: translateX(-50%) scale(1); }
+  50% { transform: translateX(-50%) scale(1.06); }
+}
