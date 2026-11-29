@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from './api'
+import { api, urlB64ToUint8 } from './api'
 import Login from './Login'
 import Chats from './Chats'
 import Directory from './Directory'
@@ -129,6 +129,40 @@ export default function App() {
     setMe(null)
     setTab('chats')
   }, [])
+
+  // Subscribe to Web Push so notifications arrive even when the app is
+  // closed — the server pushes them and the service worker pops them up.
+  useEffect(() => {
+    if (!me) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        if (
+          !('serviceWorker' in navigator) ||
+          !('PushManager' in window) ||
+          !('Notification' in window)
+        )
+          return
+        if (Notification.permission === 'default') {
+          if ((await Notification.requestPermission()) !== 'granted') return
+        } else if (Notification.permission !== 'granted') return
+        const reg = await navigator.serviceWorker.ready
+        const { key } = await api.pushKey()
+        const sub =
+          (await reg.pushManager.getSubscription()) ||
+          (await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlB64ToUint8(key),
+          }))
+        if (!cancelled) await api.pushSubscribe(sub.toJSON())
+      } catch {
+        // Push unsupported or blocked — in-app notifications still work.
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [me?.id])
 
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)

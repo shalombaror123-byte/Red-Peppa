@@ -6,6 +6,13 @@ const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8002/api').r
 export const mediaUrl = (m) =>
   m.startsWith('media:') ? `${API_BASE}/media/${m.slice(6)}` : m
 
+// Convert a base64url VAPID public key to the Uint8Array PushManager wants.
+export function urlB64ToUint8(base64) {
+  const pad = '='.repeat((4 - (base64.length % 4)) % 4)
+  const b64 = (base64 + pad).replace(/-/g, '+').replace(/_/g, '/')
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+}
+
 const UID_KEY = 'class-app-user-id'
 const TOKEN_KEY = 'rp-token'
 
@@ -140,6 +147,9 @@ export const api = {
     request(`/users/${id}/unban`, { method: 'POST', body: JSON.stringify(body) }),
   getWarnings: (userId) => request(`/warnings/${userId}`),
   ackWarning: (id) => request(`/warnings/${id}/seen`, { method: 'POST' }),
+  pushKey: () => request('/push/key'),
+  pushSubscribe: (sub) =>
+    request('/push/subscribe', { method: 'POST', body: JSON.stringify(sub) }),
   uploadMedia: (data, name = '') =>
     request('/media', {
       method: 'POST',

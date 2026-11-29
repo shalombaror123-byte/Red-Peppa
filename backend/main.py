@@ -350,6 +350,13 @@ def create_user(user: UserIn, request: Request):
         }
         data["users"].append(record)
         save_data(data)
+        admins = [u["id"] for u in data["users"] if u.get("admin")]
+        push_payload = {
+            "title": "👋 Join request",
+            "body": f"{name} wants to join the class",
+            "tag": "join-request",
+        }
+    _push_async(admins, push_payload)
     return {"pending": True, "name": name}
 
 
@@ -602,6 +609,124 @@ def get_media(media_id: str):
         raise HTTPException(status_code=404, detail="Not found")
 
 
+# ---------- web push notifications ----------
+
+
+def _vapid(data: dict) -> dict:
+    """Generate-once VAPID keypair, persisted in the data store."""
+    if "vapid" not in data:
+        from cryptography.hazmat.primitives import serialization
+        from py_vapid import Vapid
+
+        v = Vapid()
+        v.generate_keys()
+        pub = v.public_key.public_bytes(
+            serialization.Encoding.X962,
+            serialization.PublicFormat.UncompressedPoint,
+        )
+        data["vapid"] = {
+            "private": v.private_pem().decode(),
+            "public": base64.urlsafe_b64encode(pub).rstrip(b"=").decode(),
+        }
+    return data["vapid"]
+
+
+def _push_worker(recipients: list, payload: dict) -> None:
+    """Runs in a thread: fires web-push at subscribed users, prunes dead subs."""
+    try:
+        from py_vapid import Vapid
+        from pywebpush import WebPushException, webpush
+    except ImportError:
+        return
+    with _lock:
+        data = load_data()
+        vapid = data.get("vapid")
+        subs = data.get("push_subs", {})
+        if not vapid or not subs:
+            return
+        try:
+            vv = Vapid.from_pem(vapid["private"].encode())
+        except Exception:
+            return
+        body = json.dumps(payload)
+        dirty = False
+        for uid in recipients:
+            for ep, sub in list(subs.get(uid, {}).items()):
+                try:
+                    webpush(
+                        subscription_info=sub,
+                        data=body,
+                        vapid_private_key=vv,
+                        vapid_claims={"sub": "mailto:admin@redpeppa.app"},
+                        ttl=120,
+                        timeout=8,
+                    )
+                except WebPushException as e:
+                    code = e.response.status_code if e.response is not None else 0
+                    if code in (404, 410):  # subscription dead — drop it
+                        subs.get(uid, {}).pop(ep, None)
+                        dirty = True
+                except Exception:
+                    pass
+        if dirty:
+            save_data(data)
+
+
+def _push_async(recipients: list, payload: dict) -> None:
+    if recipients:
+        threading.Thread(
+            target=_push_worker, args=(recipients, payload), daemon=True
+        ).start()
+
+
+class PushSubIn(BaseModel):
+    endpoint: str
+    keys: dict = Field(default_factory=dict)
+
+
+@app.get("/api/push/key")
+def push_key(request: Request):
+    with _lock:
+        data = load_data()
+        auth_any(data, request)
+        vapid = _vapid(data)
+        save_data(data)
+    return {"key": vapid["public"]}
+
+
+@app.post("/api/push/subscribe", status_code=201)
+def push_subscribe(sub: PushSubIn, request: Request):
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        if not sub.endpoint.startswith("https://"):
+            raise HTTPException(status_code=400, detail="Bad subscription")
+        data.setdefault("push_subs", {}).setdefault(actor["id"], {})[
+            sub.endpoint
+        ] = {
+            "endpoint": sub.endpoint,
+            "keys": {
+                "p256dh": str(sub.keys.get("p256dh", "")),
+                "auth": str(sub.keys.get("auth", "")),
+            },
+        }
+        save_data(data)
+    return {"ok": True}
+
+
+@app.delete("/api/push/subscribe", status_code=204)
+def push_unsubscribe(request: Request, endpoint: str = ""):
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        subs = data.get("push_subs", {}).get(actor["id"], {})
+        if endpoint:
+            subs.pop(endpoint, None)
+        else:
+            subs.clear()
+        save_data(data)
+
+
 @app.post("/api/messages", status_code=201)
 def send_message(msg: MessageIn, request: Request):
     with _lock:
@@ -678,6 +803,37 @@ def send_message(msg: MessageIn, request: Request):
         }
         data["messages"].append(record)
         save_data(data)
+        push_body = text or {
+            "image": "📷 Photo",
+            "audio": "🎤 Voice message",
+            "file": f"📎 {record['file_name'] or 'File'}",
+            "poll": f"📊 {poll_rec['question']}" if poll_rec else "📊 Poll",
+            "sticker": "Sticker",
+        }.get(kind, "New message")
+        if msg.to == "group":
+            push_recipients = [
+                u["id"]
+                for u in data["users"]
+                if u["id"] != msg.sender
+                and not u.get("pending")
+                and "group" not in u.get("muted", [])
+            ]
+        else:
+            target = next(
+                (u for u in data["users"] if u["id"] == msg.to), None
+            )
+            push_recipients = (
+                [msg.to]
+                if target and msg.sender not in target.get("muted", [])
+                else []
+            )
+        push_payload = {
+            "title": sender["name"],
+            "body": push_body[:150],
+            "tag": f"chat-{msg.to}",
+            "chat": msg.to,
+        }
+    _push_async(push_recipients, push_payload)
     return record
 
 
@@ -1341,6 +1497,14 @@ def start_call(body: CallStart, request: Request):
         }
         data["calls"].append(call)
         save_data(data)
+        push_payload = {
+            "title": f"📞 {actor['name']}",
+            "body": "Incoming video call"
+            if body.video
+            else "Incoming voice call",
+            "tag": f"call-{call['id']}",
+        }
+    _push_async([body.callee], push_payload)
     return {"id": call["id"]}
 
 
