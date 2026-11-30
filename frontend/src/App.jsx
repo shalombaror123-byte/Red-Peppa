@@ -89,6 +89,7 @@ export default function App() {
   )
 
   const loadUsers = useCallback(async () => {
+    if (!localStorage.getItem('rp-token')) return null // /users needs a session
     try {
       const d = await api.getUsers()
       setUsers(d.users)
@@ -121,6 +122,7 @@ export default function App() {
       list && !list.some((u) => u.id === user.id) ? [...list, user] : list
     )
     setMe(user)
+    loadUsers()
   }
 
   const logout = useCallback(() => {

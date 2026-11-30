@@ -26,7 +26,7 @@ async function request(path, options = {}) {
       ...(options.headers || {}),
     },
   })
-  if (res.status === 401) {
+  if (res.status === 401 && localStorage.getItem(TOKEN_KEY)) {
     // Session token missing/stale — force re-login so it gets refreshed.
     localStorage.removeItem(UID_KEY)
     localStorage.removeItem(TOKEN_KEY)
@@ -77,6 +77,12 @@ export const api = {
   endCall: (id) => request(`/calls/${id}/end`, { method: 'POST' }),
   getCallLog: (userId) => request(`/calls/log/${userId}`),
   getPending: () => request('/admin/pending'),
+  getAdminSettings: () => request('/admin/settings'),
+  setSignupCode: (code) =>
+    request('/admin/settings', {
+      method: 'POST',
+      body: JSON.stringify({ signup_code: code }),
+    }),
   decidePending: (id, action) =>
     request(`/admin/pending/${id}`, {
       method: 'POST',

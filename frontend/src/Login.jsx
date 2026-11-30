@@ -12,6 +12,7 @@ export default function Login({ users, error, onLogin, onRefresh, footer }) {
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
   const [birthday, setBirthday] = useState('')
+  const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState(null)
   const [pendingName, setPendingName] = useState(null)
@@ -54,6 +55,7 @@ export default function Login({ users, error, onLogin, onRefresh, footer }) {
         phone: phone.trim(),
         email: email.trim(),
         birthday: birthday.trim(),
+        code: code.trim(),
       })
       if (res.pending) {
         setPendingName(res.name)
@@ -186,6 +188,11 @@ export default function Login({ users, error, onLogin, onRefresh, footer }) {
               required
             />
           </label>
+          <input
+            placeholder="Class code (only if the admin gave you one)"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
           <button className="primary" type="submit" disabled={busy}>
             {busy ? 'Joining…' : 'Join the class'}
           </button>

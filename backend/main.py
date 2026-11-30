@@ -287,8 +287,9 @@ class StudyIn(BaseModel):
 
 
 @app.get("/api/users")
-def list_users():
+def list_users(request: Request):
     data = load_data()
+    auth_any(data, request)
     return {
         "users": sorted(
             (
@@ -330,6 +331,11 @@ def create_user(user: UserIn, request: Request):
         if name.lower() in {n.lower() for n in data.get("blocked_names", [])}:
             raise HTTPException(
                 status_code=403, detail="That name can't be used"
+            )
+        required_code = data.get("signup_code", "").strip()
+        if required_code and (user.code or "").strip() != required_code:
+            raise HTTPException(
+                status_code=403, detail="Wrong class code — ask the admin"
             )
         if any(u["name"].lower() == name.lower() for u in data["users"]):
             raise HTTPException(status_code=409, detail="That name is already taken")
@@ -2307,8 +2313,15 @@ def unban_user(user_id: str, body: UnbanIn, request: Request):
 
 
 class AdminSettingsIn(BaseModel):
-    me: str
+    me: Optional[str] = None
     signup_code: Optional[str] = Field(default=None, max_length=40)
+
+
+@app.get("/api/admin/settings")
+def get_admin_settings(request: Request):
+    data = load_data()
+    auth_admin(data, request)
+    return {"signup_code": data.get("signup_code", "")}
 
 
 @app.post("/api/admin/settings")

@@ -1084,7 +1084,7 @@ function ChatWindow({ me, chat, onBack, onCall }) {
                             Edit
                           </button>
                         )}
-                      {m.sender === me.id && (
+                      {(m.sender === me.id || me.admin) && (
                         <button
                           className="menu-item"
                           onClick={() => {
@@ -1097,7 +1097,7 @@ function ChatWindow({ me, chat, onBack, onCall }) {
                             : ''}
                         </button>
                       )}
-                      {m.sender === me.id && (
+                      {(m.sender === me.id || me.admin) && (
                         <button
                           className="menu-item danger"
                           onClick={() => {

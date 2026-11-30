@@ -10,6 +10,26 @@ export default function Requests() {
   const [pending, setPending] = useState(null)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(null)
+  const [code, setCode] = useState('')
+  const [codeSaved, setCodeSaved] = useState(false)
+
+  useEffect(() => {
+    api
+      .getAdminSettings()
+      .then((d) => setCode(d.signup_code || ''))
+      .catch(() => {})
+  }, [])
+
+  const saveCode = async () => {
+    try {
+      await api.setSignupCode(code.trim())
+      setCodeSaved(true)
+      setError(null)
+      setTimeout(() => setCodeSaved(false), 2000)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -77,6 +97,24 @@ export default function Requests() {
           </div>
         ))
       )}
+
+      <h2 className="board-title">Class signup code</h2>
+      <p className="muted small">
+        If set, anyone signing up must enter this code. Leave empty to let
+        anyone request to join.
+      </p>
+      <div className="req-row">
+        <input
+          placeholder="No code required"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+        />
+        <span className="req-actions">
+          <button className="primary" onClick={saveCode}>
+            {codeSaved ? 'Saved ✓' : 'Save'}
+          </button>
+        </span>
+      </div>
     </div>
   )
 }
