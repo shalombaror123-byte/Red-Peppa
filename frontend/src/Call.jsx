@@ -2,27 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { playDing, startRing, stopRing } from './sound'
 
-// STUN alone can't connect through strict NATs/cellular — the TURN
-// relays (free Open Relay tier) keep calls working across networks.
-const RTC_CONFIG = {
+// Fallback ICE servers used until /api/calls/ice answers — the backend
+// adds an admin-configured TURN relay to this list when one exists.
+const DEFAULT_ICE = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
-    {
-      urls: 'turn:openrelay.metered.ca:80',
-      username: 'openrelayproject',
-      credential: 'openrelayproject',
-    },
-    {
-      urls: 'turn:openrelay.metered.ca:443',
-      username: 'openrelayproject',
-      credential: 'openrelayproject',
-    },
-    {
-      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-      username: 'openrelayproject',
-      credential: 'openrelayproject',
-    },
+    { urls: 'stun:stun.cloudflare.com:3478' },
   ],
 }
 const RING_FRESH_SEC = 45 // ignore ringing calls older than this
@@ -89,6 +75,17 @@ export default function CallManager({ me, outgoing, onDone }) {
   const offer2HandledRef = useRef(false)
   const waitingAnswer2Ref = useRef(false)
   const [upgrading, setUpgrading] = useState(false)
+  const iceCfgRef = useRef(null)
+
+  // Fetch ICE servers (STUNs + admin-configured TURN) once per session.
+  useEffect(() => {
+    api
+      .getIce()
+      .then((d) => {
+        iceCfgRef.current = d
+      })
+      .catch(() => {})
+  }, [])
 
   const stopAll = useCallback(() => {
     clearInterval(pollRef.current)
@@ -173,7 +170,7 @@ export default function CallManager({ me, outgoing, onDone }) {
 
   const attachPC = useCallback(
     (who) => {
-      const pc = new RTCPeerConnection(RTC_CONFIG)
+      const pc = new RTCPeerConnection(iceCfgRef.current || DEFAULT_ICE)
       pcRef.current = pc
       pc.onicecandidate = (e) => {
         if (!e.candidate) return

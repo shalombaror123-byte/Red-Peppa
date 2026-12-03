@@ -1532,6 +1532,29 @@ class CallCand(BaseModel):
     candidate: dict
 
 
+@app.get("/api/calls/ice")
+def call_ice(request: Request):
+    """ICE server list for WebRTC — public STUNs plus any admin-configured
+    TURN relay (set via /api/admin/settings turn_* fields)."""
+    data = load_data()
+    auth_any(data, request)
+    servers = [
+        {"urls": "stun:stun.l.google.com:19302"},
+        {"urls": "stun:stun1.l.google.com:19302"},
+        {"urls": "stun:stun.cloudflare.com:3478"},
+    ]
+    turn = data.get("turn")
+    if turn and turn.get("urls"):
+        servers.append(
+            {
+                "urls": turn["urls"],
+                "username": turn.get("username", ""),
+                "credential": turn.get("credential", ""),
+            }
+        )
+    return {"iceServers": servers}
+
+
 @app.post("/api/calls", status_code=201)
 def start_call(body: CallStart, request: Request):
     with _lock:
@@ -2315,13 +2338,22 @@ def unban_user(user_id: str, body: UnbanIn, request: Request):
 class AdminSettingsIn(BaseModel):
     me: Optional[str] = None
     signup_code: Optional[str] = Field(default=None, max_length=40)
+    turn_urls: Optional[str] = Field(default=None, max_length=500)
+    turn_username: Optional[str] = Field(default=None, max_length=120)
+    turn_credential: Optional[str] = Field(default=None, max_length=200)
 
 
 @app.get("/api/admin/settings")
 def get_admin_settings(request: Request):
     data = load_data()
     auth_admin(data, request)
-    return {"signup_code": data.get("signup_code", "")}
+    turn = data.get("turn") or {}
+    return {
+        "signup_code": data.get("signup_code", ""),
+        "turn_urls": ", ".join(turn.get("urls", [])),
+        "turn_username": turn.get("username", ""),
+        "turn_credential": turn.get("credential", ""),
+    }
 
 
 @app.post("/api/admin/settings")
@@ -2331,6 +2363,20 @@ def admin_settings(body: AdminSettingsIn, request: Request):
         auth_admin(data, request)
         if body.signup_code is not None:
             data["signup_code"] = body.signup_code.strip()
+        if body.turn_urls is not None:
+            urls = [
+                u.strip()
+                for u in body.turn_urls.replace("\n", ",").split(",")
+                if u.strip()
+            ]
+            if urls:
+                data["turn"] = {
+                    "urls": urls,
+                    "username": (body.turn_username or "").strip(),
+                    "credential": (body.turn_credential or "").strip(),
+                }
+            else:
+                data.pop("turn", None)
         save_data(data)
     return {"ok": True}
 

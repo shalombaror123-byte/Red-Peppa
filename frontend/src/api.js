@@ -66,6 +66,7 @@ export const api = {
     request(`/messages/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   reactMessage: (id, body) =>
     request(`/messages/${id}/react`, { method: 'POST', body: JSON.stringify(body) }),
+  getIce: () => request('/calls/ice'),
   startCall: (body) =>
     request('/calls', { method: 'POST', body: JSON.stringify(body) }),
   incomingCall: (userId) => request(`/calls/incoming/${userId}`),
