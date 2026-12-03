@@ -132,34 +132,46 @@ function PollMsg({ msg, meId, onVote }) {
   const poll = msg.poll
   if (!poll) return null
   const votes = poll.votes || {}
+  const names = msg.poll_names || {}
   const total = Object.keys(votes).length
   const counts = poll.options.map(
     (_, i) => Object.values(votes).filter((v) => v === i).length
   )
   const mine = votes[meId]
+  const votersFor = (i) =>
+    Object.entries(votes)
+      .filter(([, v]) => v === i)
+      .map(([uid]) => names[uid] || '?')
   return (
     <div className="poll">
       <div className="poll-q">📊 {poll.question}</div>
-      {poll.options.map((o, i) => (
-        <button
-          key={i}
-          type="button"
-          className={mine === i ? 'poll-opt mine' : 'poll-opt'}
-          onClick={() => onVote(i)}
-        >
-          <span
-            className="poll-fill"
-            style={{
-              width: `${total ? Math.round((counts[i] / total) * 100) : 0}%`,
-            }}
-          />
-          <span className="poll-label">
-            {mine === i ? '✓ ' : ''}
-            {o}
-          </span>
-          <span className="poll-count">{counts[i]}</span>
-        </button>
-      ))}
+      {poll.options.map((o, i) => {
+        const voters = votersFor(i)
+        return (
+          <div key={i} className="poll-opt-wrap">
+            <button
+              type="button"
+              className={mine === i ? 'poll-opt mine' : 'poll-opt'}
+              onClick={() => onVote(i)}
+            >
+              <span
+                className="poll-fill"
+                style={{
+                  width: `${total ? Math.round((counts[i] / total) * 100) : 0}%`,
+                }}
+              />
+              <span className="poll-label">
+                {mine === i ? '✓ ' : ''}
+                {o}
+              </span>
+              <span className="poll-count">{counts[i]}</span>
+            </button>
+            {voters.length > 0 && (
+              <div className="poll-voters">{voters.join(', ')}</div>
+            )}
+          </div>
+        )
+      })}
       <div className="poll-meta">
         {total} vote{total === 1 ? '' : 's'}
       </div>

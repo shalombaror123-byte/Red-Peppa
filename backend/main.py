@@ -450,6 +450,14 @@ def group_messages(request: Request, since: float = 0, me: str = ""):
             {
                 **m,
                 "sender_name": names.get(m["sender"], "?"),
+                "poll_names": (
+                    {
+                        uid: names.get(uid, "?")
+                        for uid in (m.get("poll") or {}).get("votes", {})
+                    }
+                    if m.get("kind") == "poll"
+                    else {}
+                ),
                 "seen": seen,
                 "seen_details": [
                     {"name": names.get(uid, "?"), "ts": ts}
@@ -492,6 +500,14 @@ def dm_messages(other_id: str, request: Request, me: str = "", since: float = 0)
             {
                 **m,
                 "sender_name": names.get(m["sender"], "?"),
+                "poll_names": (
+                    {
+                        uid: names.get(uid, "?")
+                        for uid in (m.get("poll") or {}).get("votes", {})
+                    }
+                    if m.get("kind") == "poll"
+                    else {}
+                ),
                 "seen": other_id in seen_by,
                 "seen_details": [
                     {"name": names.get(uid, "?"), "ts": ts}
