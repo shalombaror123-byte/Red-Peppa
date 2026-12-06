@@ -2239,6 +2239,20 @@ def admin_errors(request: Request):
     return {"errors": list(reversed(data.get("errors", [])))}
 
 
+@app.get("/api/health")
+def health():
+    """Temporary: report whether the data layer works (sanitized)."""
+    try:
+        data = load_data()
+        return {"ok": True, "kv": USE_KV, "users": len(data.get("users", []))}
+    except Exception as e:
+        msg = re.sub(r"https?://\S+", "<url>", str(e))[:200]
+        return JSONResponse(
+            status_code=500,
+            content={"ok": False, "kv": USE_KV, "err": f"{type(e).__name__}: {msg}"},
+        )
+
+
 # ---------- reports & warnings ----------
 
 
