@@ -73,6 +73,7 @@ KV_TOKEN = os.environ.get("KV_REST_API_TOKEN") or os.environ.get(
 ) or ""
 USE_KV = bool(KV_URL and KV_TOKEN)
 KV_KEY = os.environ.get("KV_KEY", "red-peppa-data")
+KV_VER_KEY = os.environ.get("KV_VER_KEY", "red-peppa-version")
 _KV_HEADERS = {"Authorization": f"Bearer {KV_TOKEN}"}
 
 EMPTY_DATA = {
@@ -111,6 +112,7 @@ def load_data() -> dict:
 
 
 def save_data(data: dict) -> None:
+    data["_v"] = now_ts()
     if not USE_KV:
         DATA_FILE.write_text(json.dumps(data, indent=2))
         return
@@ -121,6 +123,26 @@ def save_data(data: dict) -> None:
         timeout=10,
     )
     r.raise_for_status()
+    # Tiny separate key so clients can check for changes without the
+    # backend re-downloading the whole blob on every poll.
+    rv = requests.post(
+        f"{KV_URL}/set/{KV_VER_KEY}",
+        headers={**_KV_HEADERS, "Content-Type": "application/json"},
+        data=str(data["_v"]),
+        timeout=10,
+    )
+    rv.raise_for_status()
+
+
+def get_version() -> float:
+    if not USE_KV:
+        return load_data().get("_v", 0)
+    r = requests.get(
+        f"{KV_URL}/get/{KV_VER_KEY}", headers=_KV_HEADERS, timeout=10
+    )
+    r.raise_for_status()
+    result = r.json().get("result")
+    return float(result) if result else 0
 
 
 def now_ts() -> float:
@@ -2257,6 +2279,13 @@ def health():
             status_code=500,
             content={"ok": False, "kv": USE_KV, "err": f"{type(e).__name__}: {msg}"},
         )
+
+
+@app.get("/api/poll")
+def poll_check():
+    """Cheap change detector for client polling: reads the ~20-byte version
+    key instead of the full blob, so frequent polls don't burn KV bandwidth."""
+    return {"v": get_version()}
 
 
 # ---------- reports & warnings ----------

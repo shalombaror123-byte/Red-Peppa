@@ -49,6 +49,7 @@ async function request(path, options = {}) {
 export const api = {
   // users / directory
   getUsers: () => request('/users'),
+  pollCheck: () => request('/poll'),
   login: (name, password) =>
     request('/login', { method: 'POST', body: JSON.stringify({ name, password }) }),
   addUser: (user) => request('/users', { method: 'POST', body: JSON.stringify(user) }),

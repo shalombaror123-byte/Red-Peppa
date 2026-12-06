@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
+import { useVersionPoll } from './poll'
 import { fmtAgo } from './time'
 
 /**
@@ -41,11 +42,7 @@ export default function Requests() {
     }
   }, [])
 
-  useEffect(() => {
-    load()
-    const t = setInterval(load, 5000)
-    return () => clearInterval(t)
-  }, [load])
+  useVersionPoll(load, 5000)
 
   const decide = async (u, action) => {
     setBusy(u.id)

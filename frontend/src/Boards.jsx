@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { fmtDate } from './time'
+import { useVersionPoll } from './poll'
 
 /**
  * Shared board used for News and Study Help: a post box on top,
@@ -29,11 +30,7 @@ export function PostBoard({
     }
   }, [fetchPosts, itemsKey])
 
-  useEffect(() => {
-    refresh()
-    const t = setInterval(refresh, 5000)
-    return () => clearInterval(t)
-  }, [refresh])
+  useVersionPoll(refresh, 5000)
 
   const submit = async (e) => {
     e.preventDefault()

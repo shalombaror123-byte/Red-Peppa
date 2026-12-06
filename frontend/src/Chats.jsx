@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, mediaUrl } from './api'
 import { compressImage } from './image'
+import { useVersionPoll } from './poll'
 import { openChatId } from './state'
 import { fmtLastSeen, fmtLastSeenShort, fmtTime } from './time'
 
@@ -217,11 +218,7 @@ function ChatList({ me, onOpen, unread, openId }) {
     }
   }, [me.id])
 
-  useEffect(() => {
-    refresh()
-    const t = setInterval(refresh, POLL_MS * 2)
-    return () => clearInterval(t)
-  }, [refresh])
+  useVersionPoll(refresh, POLL_MS * 2)
 
   useEffect(() => {
     if (!menuFor) return
@@ -568,11 +565,7 @@ function ChatWindow({ me, chat, onBack, onCall }) {
     }
   }, [chat, me.id])
 
-  useEffect(() => {
-    refresh()
-    const t = setInterval(refresh, POLL_MS)
-    return () => clearInterval(t)
-  }, [refresh])
+  useVersionPoll(refresh, POLL_MS)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, urlB64ToUint8 } from './api'
+import { useVersionPoll } from './poll'
 import Login from './Login'
 import Chats from './Chats'
 import Directory from './Directory'
@@ -108,9 +109,9 @@ export default function App() {
         setMe(list.find((u) => u.id === saved))
       }
     })
-    const t = setInterval(loadUsers, 15000)
-    return () => clearInterval(t)
   }, [loadUsers])
+
+  useVersionPoll(loadUsers, 15000)
 
   const loginAtRef = useRef(0)
 
@@ -456,8 +457,19 @@ export default function App() {
         // ignore transient poll errors
       }
     }
-    check()
-    const t = setInterval(check, 5000)
+    let lastV = null
+    const tick = async () => {
+      try {
+        const { v } = await api.pollCheck()
+        if (v === lastV) return
+        lastV = v
+      } catch {
+        // version check failed — fall back to a full fetch
+      }
+      check()
+    }
+    tick()
+    const t = setInterval(tick, 5000)
     return () => {
       alive = false
       clearInterval(t)

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { api, mediaUrl } from './api'
+import { useVersionPoll } from './poll'
 import { compressImage } from './image'
 import { fmtTime } from './time'
 
@@ -47,11 +48,7 @@ export default function Feed({ me, users = [] }) {
     }
   }, [])
 
-  useEffect(() => {
-    refresh()
-    const t = setInterval(refresh, 10000)
-    return () => clearInterval(t)
-  }, [refresh])
+  useVersionPoll(refresh, 10000)
 
   const pickPhoto = async (e) => {
     const file = e.target.files?.[0]

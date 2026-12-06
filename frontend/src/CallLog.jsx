@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { api } from './api'
+import { useVersionPoll } from './poll'
 import { fmtDate } from './time'
 
 /**
@@ -19,11 +20,7 @@ export default function CallLog({ me, onCall }) {
     }
   }, [me.id])
 
-  useEffect(() => {
-    refresh()
-    const t = setInterval(refresh, 5000)
-    return () => clearInterval(t)
-  }, [refresh])
+  useVersionPoll(refresh, 5000)
 
   if (!calls) return <p className="board-empty">Loading…</p>
 
