@@ -3,7 +3,7 @@
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (e) => {
-  e.respondWith(fetch(e.request));
+  e.respondWith(fetch(e.request).catch(() => Response.error()));
 });
 
 // Server-sent push: show a system notification even when the app is closed.

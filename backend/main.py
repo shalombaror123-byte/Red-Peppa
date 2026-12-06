@@ -42,11 +42,15 @@ if extra_origin := os.environ.get("FRONTEND_URL"):
     allowed_origins.append(extra_origin)
 
 # Any local port is allowed so dev tools / preview proxies work. In
-# production, FRONTEND_ORIGIN_REGEX can whitelist the deployed frontend.
+# production, *.vercel.app is allowed too — Vercel hands every
+# deployment a unique URL (and the frontend project has its own alias),
+# so the API must accept them or every request is CORS-blocked.
+# FRONTEND_ORIGIN_REGEX can whitelist additional origins if needed.
 local_origin_regex = r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
-origin_regex = local_origin_regex
+vercel_regex = r"https://[a-z0-9-]+\.vercel\.app"
+origin_regex = f"(?:{local_origin_regex})|(?:{vercel_regex})"
 if env_regex := os.environ.get("FRONTEND_ORIGIN_REGEX"):
-    origin_regex = f"(?:{local_origin_regex})|(?:{env_regex})"
+    origin_regex = f"(?:{origin_regex})|(?:{env_regex})"
 
 app.add_middleware(
     CORSMiddleware,
