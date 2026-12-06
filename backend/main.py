@@ -362,6 +362,12 @@ def create_user(user: UserIn, request: Request):
             "pending": True,  # needs admin approval before logging in
             "requested_ts": now_ts(),
         }
+        # Bootstrap: the very first account in an empty database becomes
+        # the admin — needed to recover from a wiped store, since no
+        # admin would exist to approve anyone.
+        if not data["users"]:
+            record["pending"] = False
+            record["admin"] = True
         data["users"].append(record)
         save_data(data)
         admins = [u["id"] for u in data["users"] if u.get("admin")]
