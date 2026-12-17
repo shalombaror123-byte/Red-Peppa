@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, urlB64ToUint8 } from './api'
+import { api, mediaUrl, urlB64ToUint8 } from './api'
+import { compressImage } from './image'
 import { useVersionPoll } from './poll'
 import InstallApp from './InstallApp'
 import Login from './Login'
@@ -189,6 +190,22 @@ export default function App() {
 
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
+  const photoRef = useRef(null)
+
+  // Profile photo: pick → compress → upload → save. Same flow as Directory.
+  const pickPhoto = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      const dataUrl = await compressImage(file)
+      const { id } = await api.uploadMedia(dataUrl, file.name)
+      const updated = await api.updateUser(me.id, { avatar: `media:${id}` })
+      setMe(updated)
+    } catch {
+      // upload failed — user can retry from the menu
+    }
+  }
 
   useEffect(() => {
     if (!menuOpen) return
@@ -550,7 +567,21 @@ export default function App() {
                 🟢 {online.length} online
               </span>
             )}
+            <span className="avatar small me-avatar">
+              {me.avatar ? (
+                <img src={mediaUrl(me.avatar)} alt="" className="avatar-img" />
+              ) : (
+                me.name[0]?.toUpperCase()
+              )}
+            </span>
             <span>{me.name}</span>
+            <input
+              ref={photoRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={pickPhoto}
+            />
             <div className="me-menu" ref={menuRef}>
               <button
                 className="link menu-btn"
@@ -561,6 +592,9 @@ export default function App() {
               </button>
               {menuOpen && (
                 <div className="me-dropdown">
+                  <button onClick={() => { setMenuOpen(false); photoRef.current?.click() }}>
+                    📷 Change photo
+                  </button>
                   <InstallApp className="menu-item" />
                   <button onClick={() => { setMenuOpen(false); toggleTheme() }}>
                     {theme === 'dark' ? '☀️ Light mode' : '🌙 Dark mode'}

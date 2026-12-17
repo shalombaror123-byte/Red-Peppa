@@ -51,6 +51,7 @@ export default function CallManager({ me, outgoing, onDone }) {
   const [micId, setMicId] = useState('')
   const [micMutedWarn, setMicMutedWarn] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
+  const [mini, setMini] = useState(false)
   const [callChat, setCallChat] = useState([])
   const [chatDraft, setChatDraft] = useState('')
   const pcRef = useRef(null)
@@ -123,6 +124,7 @@ export default function CallManager({ me, outgoing, onDone }) {
     setHandUp(false)
     setRemoteHand(false)
     setChatOpen(false)
+    setMini(false)
     setCallChat([])
     setChatDraft('')
     setCallError(null)
@@ -739,42 +741,77 @@ export default function CallManager({ me, outgoing, onDone }) {
         </div>
       )}
       {active && (
-        <div className="call-overlay video">
+        <div className={mini ? 'call-mini' : 'call-overlay video'}>
+          {/* Media elements stay mounted while minimized so the call keeps
+              running — the audio/video streams live on regardless of UI. */}
           <audio ref={audioRef} autoPlay playsInline className="remote-hidden" />
           <video
             ref={remoteRef}
             autoPlay
             playsInline
             muted
-            className={active.video ? 'remote-video' : 'remote-hidden'}
+            className={
+              active.video && !mini ? 'remote-video' : 'remote-hidden'
+            }
           />
-          {active.video ? (
+          {active.video && (
             <video
               ref={localRef}
               autoPlay
               playsInline
               muted
-              className="local-video"
+              className={mini ? 'remote-hidden' : 'local-video'}
             />
-          ) : (
+          )}
+          {!mini && !active.video && (
             <div className="voice-avatar">
               {active.peerName[0]?.toUpperCase()}
             </div>
           )}
-          {(remoteHand || handUp) && (
+          {mini && (
+            <div
+              className="call-mini-bar"
+              onClick={() => setMini(false)}
+              title="Back to call"
+            >
+              <i className="call-mini-dot" />
+              <span className="call-mini-name">{active.peerName}</span>
+              <span className="call-mini-time">{clock}</span>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  toggleMic()
+                }}
+              >
+                {micOn ? '🎤' : '🔇'}
+              </button>
+              <button
+                className="call-decline"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  endCall(active.id)
+                }}
+              >
+                📵
+              </button>
+            </div>
+          )}
+          {!mini && (remoteHand || handUp) && (
             <div className="hand-banner">
               ✋ {remoteHand ? `${active.peerName} raised a hand` : 'You raised a hand'}
             </div>
           )}
-          <div className="call-status-line">
-            {active.peerName} —{' '}
-            {active.status === 'in call'
-              ? clock
-              : active.status === 'connecting…' && iceState
-                ? `connecting… (${iceState})`
-                : active.status}
-          </div>
-          {audioBlocked && (
+          {!mini && (
+            <div className="call-status-line">
+              {active.peerName} —{' '}
+              {active.status === 'in call'
+                ? clock
+                : active.status === 'connecting…' && iceState
+                  ? `connecting… (${iceState})`
+                  : active.status}
+            </div>
+          )}
+          {!mini && audioBlocked && (
             <button
               className="tap-hear"
               onClick={() => {
@@ -794,7 +831,7 @@ export default function CallManager({ me, outgoing, onDone }) {
               🔊 Tap to hear
             </button>
           )}
-          {chatOpen && (
+          {!mini && chatOpen && (
             <div className="call-chat">
               <div className="call-chat-msgs">
                 {callChat.map((cm, i) => (
@@ -819,12 +856,13 @@ export default function CallManager({ me, outgoing, onDone }) {
               </form>
             </div>
           )}
-          {micMutedWarn && (
+          {!mini && micMutedWarn && (
             <div className="mic-warn">
               ⚠️ Your mic looks muted by the system — check your OS mic
               settings
             </div>
           )}
+          {!mini && (
           <div className="call-controls">
             <button onClick={toggleMic}>
               {micOn ? '🎤 Mute' : '🔇 Unmute'}
@@ -881,6 +919,9 @@ export default function CallManager({ me, outgoing, onDone }) {
             >
               💬 Chat
             </button>
+            <button onClick={() => setMini(true)} title="Keep browsing">
+              ➖ Minimize
+            </button>
             <button
               className="call-decline"
               onClick={() => endCall(active.id)}
@@ -888,6 +929,7 @@ export default function CallManager({ me, outgoing, onDone }) {
               End call
             </button>
           </div>
+          )}
         </div>
       )}
     </>

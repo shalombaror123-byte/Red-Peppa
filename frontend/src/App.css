@@ -1,17 +1,37 @@
 :root {
-  --red: #ff4d4f;
-  --red-dark: #d62300;
-  --red-deep: #a61e1e;
-  --green: #37b24d;
-  --bg: #100d0e;
-  --panel: #1a1415;
-  --surface: #241b1d;
-  --surface-2: #2e2225;
-  --border: #3d2b2f;
-  --ink: #f3e9ea;
-  --muted: #a58e92;
-  --bubble-mine: #8c1f28;
+  --red: #ff4d6b;
+  --red-dark: #e11d48;
+  --red-deep: #be123c;
+  --green: #34d399;
+  --bg: #07070d;
+  --page-bg: rgb(12 12 20 / 88%);
+  --panel: rgb(18 18 28 / 78%);
+  --surface: rgb(255 255 255 / 5%);
+  --surface-2: rgb(255 255 255 / 9%);
+  --border: rgb(255 255 255 / 8%);
+  --ink: #f1f2f8;
+  --muted: #9b9bb0;
+  --bubble-mine: linear-gradient(135deg, #ff4d6b 0%, #d61f4b 100%);
+  --glow: rgb(255 77 107 / 40%);
   --radius: 16px;
+}
+
+::selection {
+  background: rgb(255 77 107 / 35%);
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 12%);
+  border-radius: 4px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 77 107 / 45%);
 }
 
 html,
@@ -26,8 +46,9 @@ body {
     -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial,
     sans-serif;
   background:
-    radial-gradient(circle at 15% 10%, rgb(166 30 30 / 18%) 0, transparent 45%),
-    radial-gradient(circle at 90% 90%, rgb(214 35 0 / 12%) 0, transparent 45%),
+    radial-gradient(65% 55% at 12% 0%, rgb(255 77 107 / 13%) 0, transparent 60%),
+    radial-gradient(55% 45% at 95% 100%, rgb(99 61 255 / 15%) 0, transparent 60%),
+    radial-gradient(40% 35% at 80% 10%, rgb(255 77 107 / 6%) 0, transparent 60%),
     var(--bg);
   color: var(--ink);
 }
@@ -37,17 +58,19 @@ body {
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--panel);
+  background: var(--page-bg);
   overflow: hidden;
 }
 
 /* ---------- header ---------- */
 
 header {
-  background: var(--panel);
+  background: rgb(10 10 18 / 62%);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
   color: var(--ink);
   padding: 10px 16px 6px;
-  border-bottom: 2px solid var(--red);
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 
@@ -63,6 +86,7 @@ h1 {
   margin: 0 0 8px;
   letter-spacing: 0.3px;
   color: var(--red);
+  text-shadow: 0 0 18px var(--glow);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -134,15 +158,19 @@ h3 {
   position: absolute;
   right: 0;
   top: calc(100% + 8px);
-  background: var(--panel);
+  background: rgb(18 18 28 / 88%);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 4px;
+  border-radius: 14px;
+  padding: 5px;
   display: flex;
   flex-direction: column;
-  min-width: 160px;
+  min-width: 170px;
   z-index: 50;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  box-shadow:
+    0 12px 40px rgb(0 0 0 / 55%),
+    0 0 24px rgb(255 77 107 / 8%);
 }
 
 .me-dropdown button {
@@ -177,7 +205,7 @@ h3 {
 
 .tab {
   background: var(--surface);
-  border: none;
+  border: 1px solid transparent;
   color: var(--muted);
   padding: 8px 14px;
   font-size: 0.88rem;
@@ -185,7 +213,10 @@ h3 {
   border-radius: 999px;
   white-space: nowrap;
   margin-bottom: 6px;
-  transition: background 0.15s;
+  transition:
+    background 0.18s,
+    color 0.18s,
+    box-shadow 0.18s;
 }
 
 .tab:hover {
@@ -195,8 +226,12 @@ h3 {
 
 .tab.active {
   color: #fff;
-  background: var(--red);
+  background: linear-gradient(135deg, var(--red) 0%, var(--red-dark) 100%);
+  border-color: rgb(255 255 255 / 12%);
   font-weight: 700;
+  box-shadow:
+    0 0 18px var(--glow),
+    inset 0 1px 0 rgb(255 255 255 / 18%);
 }
 
 /* ---------- shared ---------- */
@@ -225,15 +260,21 @@ button {
   padding: 11px 20px;
   cursor: pointer;
   font-weight: 700;
-  box-shadow: 0 4px 12px rgb(214 35 0 / 40%);
+  box-shadow:
+    0 4px 18px var(--glow),
+    inset 0 1px 0 rgb(255 255 255 / 22%);
   transition:
-    transform 0.1s,
-    box-shadow 0.1s;
+    transform 0.12s,
+    box-shadow 0.12s,
+    filter 0.12s;
 }
 
 .primary:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgb(214 35 0 / 55%);
+  filter: brightness(1.1);
+  box-shadow:
+    0 6px 26px var(--glow),
+    inset 0 1px 0 rgb(255 255 255 / 22%);
 }
 
 .primary:disabled {
@@ -270,10 +311,11 @@ button {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--red), var(--red-deep));
+  background: linear-gradient(135deg, var(--red) 0%, var(--red-deep) 100%);
   color: #fff;
   font-weight: 700;
   flex-shrink: 0;
+  box-shadow: 0 2px 10px rgb(255 77 107 / 22%);
 }
 
 /* Green presence dot overlaid on an avatar */
@@ -303,11 +345,15 @@ input,
 textarea {
   font: inherit;
   padding: 11px 14px;
-  border: 2px solid var(--border);
+  border: 1px solid var(--border);
   border-radius: 12px;
   width: 100%;
   background: var(--surface);
   color: var(--ink);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    background 0.15s;
 }
 
 input::placeholder,
@@ -319,7 +365,10 @@ input:focus,
 textarea:focus {
   outline: none;
   border-color: var(--red);
-  box-shadow: 0 0 0 3px rgb(255 77 79 / 18%);
+  background: var(--surface-2);
+  box-shadow:
+    0 0 0 3px rgb(255 77 107 / 16%),
+    0 0 14px rgb(255 77 107 / 10%);
 }
 
 a {
@@ -476,21 +525,43 @@ a {
 /* ---------- light theme ---------- */
 
 [data-theme='light'] {
-  --bg: #f5f0ef;
-  --panel: #ffffff;
-  --surface: #f4edec;
+  --bg: #f1f2f7;
+  --page-bg: rgb(255 255 255 / 88%);
+  --panel: rgb(255 255 255 / 82%);
+  --surface: rgb(23 23 43 / 5%);
   --surface-2: #ffffff;
-  --border: #e6d5d3;
-  --ink: #2b1d1f;
-  --muted: #8a7376;
-  --bubble-mine: #ffd9d0;
+  --border: rgb(23 23 43 / 11%);
+  --ink: #17171f;
+  --muted: #6d6d84;
+  --bubble-mine: linear-gradient(135deg, #ff4d6b 0%, #e11d48 100%);
+  --glow: rgb(225 29 72 / 30%);
 }
 
 [data-theme='light'] body {
   background:
-    radial-gradient(circle at 15% 10%, rgb(229 56 59 / 10%) 0, transparent 45%),
-    radial-gradient(circle at 90% 90%, rgb(229 56 59 / 7%) 0, transparent 45%),
+    radial-gradient(65% 55% at 12% 0%, rgb(255 77 107 / 10%) 0, transparent 60%),
+    radial-gradient(55% 45% at 95% 100%, rgb(99 61 255 / 8%) 0, transparent 60%),
     var(--bg);
+}
+
+[data-theme='light'] header {
+  background: rgb(255 255 255 / 65%);
+}
+
+[data-theme='light'] .me-dropdown,
+[data-theme='light'] .toast,
+[data-theme='light'] .call-mini-bar {
+  background: rgb(255 255 255 / 90%);
+  box-shadow: 0 10px 32px rgb(23 23 43 / 18%);
+}
+
+[data-theme='light'] .bubble:not(.mine) {
+  background: #ffffff;
+  border-color: rgb(23 23 43 / 7%);
+}
+
+[data-theme='light'] .call-overlay {
+  background: rgb(255 255 255 / 55%);
 }
 
 [data-theme='light'] .messages {
@@ -800,15 +871,23 @@ a {
   max-width: 75%;
   padding: 9px 26px 6px 12px;
   border-radius: 18px 18px 18px 4px;
-  background: var(--surface-2);
-  box-shadow: 0 2px 5px rgb(0 0 0 / 30%);
+  background: rgb(255 255 255 / 7%);
+  border: 1px solid rgb(255 255 255 / 6%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
   align-self: flex-start;
 }
 
 .bubble.mine {
   background: var(--bubble-mine);
+  border: 1px solid rgb(255 255 255 / 10%);
   border-radius: 18px 18px 4px 18px;
+  box-shadow: 0 3px 14px rgb(214 31 75 / 30%);
+  color: #fff;
   align-self: flex-end;
+}
+
+.bubble.mine .bubble-time {
+  color: rgb(255 255 255 / 70%);
 }
 
 .bubble-sender {
@@ -1043,9 +1122,85 @@ a {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(4, 4, 10, 0.6);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+}
+
+/* Minimized call — floating pill so the app stays usable mid-call */
+.call-mini {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 100;
+  animation: fade-up 0.25s ease-out;
+}
+
+.call-mini-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgb(18 18 28 / 88%);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 9px 16px;
+  cursor: pointer;
+  box-shadow:
+    0 10px 32px rgb(0 0 0 / 55%),
+    0 0 20px rgb(255 77 107 / 18%);
+}
+
+.call-mini-bar button {
+  background: var(--surface-2);
+  border: none;
+  border-radius: 999px;
+  width: 34px;
+  height: 34px;
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+
+.call-mini-bar .call-decline {
+  color: #fff;
+  background: var(--red-dark);
+}
+
+.call-mini-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.call-mini-name {
+  font-weight: 700;
+  color: var(--ink);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-mini-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scale(0.8);
+  }
 }
 
 .call-card {
@@ -1501,9 +1656,10 @@ a {
 
 .post {
   background: var(--surface);
-  border: 2px solid var(--border);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 12px 14px;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 18%);
 }
 
 .post.birthday.today {
@@ -1917,7 +2073,8 @@ a {
 }
 
 .chat-item.active {
-  background: rgb(229 56 59 / 10%);
+  background: rgb(255 77 107 / 12%);
+  box-shadow: inset 2px 0 0 var(--red);
 }
 
 .chat-flag {
@@ -2063,12 +2220,16 @@ a {
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  background: var(--panel);
+  background: rgb(18 18 28 / 85%);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
   border: 1px solid var(--border);
   border-left: 3px solid var(--red);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 10px 14px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+  box-shadow:
+    0 10px 32px rgb(0 0 0 / 45%),
+    0 0 16px rgb(255 77 107 / 10%);
   cursor: pointer;
   color: var(--ink);
   text-align: left;
