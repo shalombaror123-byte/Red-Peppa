@@ -74,6 +74,7 @@ KV_TOKEN = os.environ.get("KV_REST_API_TOKEN") or os.environ.get(
 USE_KV = bool(KV_URL and KV_TOKEN)
 KV_KEY = os.environ.get("KV_KEY", "red-peppa-data")
 KV_VER_KEY = os.environ.get("KV_VER_KEY", "red-peppa-version")
+KV_PRES_KEY = os.environ.get("KV_PRES_KEY", "red-peppa-online")
 _KV_HEADERS = {"Authorization": f"Bearer {KV_TOKEN}"}
 
 EMPTY_DATA = {
@@ -2284,8 +2285,60 @@ def health():
 @app.get("/api/poll")
 def poll_check():
     """Cheap change detector for client polling: reads the ~20-byte version
-    key instead of the full blob, so frequent polls don't burn KV bandwidth."""
-    return {"v": get_version()}
+    key instead of the full blob, so frequent polls don't burn KV bandwidth.
+    Also returns who's online (last_seen within 90s)."""
+    on = _online_uids()
+    return {"v": get_version(), "on": on}
+
+
+def _online_uids() -> list:
+    """User ids active in the last ~90s. Reads the small presence key —
+    no full blob load."""
+    if not USE_KV:
+        data = load_data()
+        cutoff = now_ts() - 90
+        return [
+            u["id"] for u in data["users"]
+            if u.get("last_seen", 0) > cutoff and not u.get("pending")
+        ]
+    try:
+        r = requests.get(
+            f"{KV_URL}/hgetall/{KV_PRES_KEY}", headers=_KV_HEADERS, timeout=5
+        )
+        r.raise_for_status()
+        raw = r.json().get("result") or []
+        cutoff = now_ts() - 90
+        out = []
+        for i in range(0, len(raw), 2):
+            try:
+                if float(raw[i + 1]) > cutoff:
+                    out.append(raw[i])
+            except (IndexError, TypeError, ValueError):
+                continue
+        return out
+    except Exception:
+        return []
+
+
+@app.post("/api/ping", status_code=204)
+def ping(request: Request):
+    """Lightweight presence heartbeat — no full blob load/save. The
+    frontend calls this ~once a minute so 'online' stays current."""
+    uid = request.headers.get("x-user-id", "")
+    if not uid:
+        raise HTTPException(status_code=401, detail="No user")
+    if not USE_KV:
+        with _lock:
+            data = load_data()
+            if touch_user(data, uid):
+                DATA_FILE.write_text(json.dumps(data))
+        return
+    r = requests.post(
+        f"{KV_URL}/hset/{KV_PRES_KEY}/{uid}/{now_ts()}",
+        headers=_KV_HEADERS,
+        timeout=5,
+    )
+    r.raise_for_status()
 
 
 # ---------- reports & warnings ----------

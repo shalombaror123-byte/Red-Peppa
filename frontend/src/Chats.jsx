@@ -199,7 +199,7 @@ const STICKERS = [
 
 
 
-function ChatList({ me, onOpen, unread, openId }) {
+function ChatList({ me, onOpen, unread, openId, online = [] }) {
   const [chats, setChats] = useState(null)
   const [error, setError] = useState(null)
   const [menuFor, setMenuFor] = useState(null)
@@ -328,16 +328,17 @@ function ChatList({ me, onOpen, unread, openId }) {
             {c.name}
             {c.pinned && <span className="chat-flag">📌</span>}
             {c.muted && <span className="chat-flag">🔇</span>}
-            {!c.group && !c.saved && c.last_seen > 0 && (
+            {!c.group && !c.saved && (
               <small
                 className={
-                  Date.now() / 1000 - c.last_seen < 75
-                    ? 'presence online'
-                    : 'presence'
+                  online.includes(c.id) ? 'presence online' : 'presence'
                 }
               >
-                {' '}
-                · {fmtLastSeenShort(c.last_seen)}
+                {online.includes(c.id)
+                  ? ' ● online'
+                  : c.last_seen > 0
+                    ? ` · ${fmtLastSeenShort(c.last_seen)}`
+                    : ''}
               </small>
             )}
             {(c.unread > 0 || unread?.has(c.id)) && (
@@ -480,7 +481,7 @@ const avatarColor = (name) => {
   return AVATAR_COLORS[h % AVATAR_COLORS.length]
 }
 
-function ChatWindow({ me, chat, onBack, onCall }) {
+function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
   const [messages, setMessages] = useState([])
   const [text, setText] = useState(
     () => localStorage.getItem(`rp-draft-${chat.id}`) || ''
@@ -929,12 +930,10 @@ function ChatWindow({ me, chat, onBack, onCall }) {
           {!chat.group && !chat.saved && (
             <small
               className={
-                peerSeen && Date.now() / 1000 - peerSeen < 75
-                  ? 'presence online'
-                  : 'presence'
+                online.includes(chat.id) ? 'presence online' : 'presence'
               }
             >
-              {fmtLastSeen(peerSeen)}
+              {online.includes(chat.id) ? 'online' : fmtLastSeen(peerSeen)}
             </small>
           )}
         </span>
@@ -1548,7 +1547,7 @@ function ChatWindow({ me, chat, onBack, onCall }) {
   )
 }
 
-export default function Chats({ me, onChatRead, unread, onCall, requestOpen, onRequestHandled }) {
+export default function Chats({ me, onChatRead, unread, onCall, requestOpen, onRequestHandled, online = [] }) {
   const [openChat, setOpenChat] = useState(null)
 
   const open = (c) => {
@@ -1575,7 +1574,7 @@ export default function Chats({ me, onChatRead, unread, onCall, requestOpen, onR
   return (
     <div className={openChat ? 'chat-split has-open' : 'chat-split'}>
       <div className="chat-side">
-        <ChatList me={me} onOpen={open} unread={unread} openId={openChat?.id} />
+        <ChatList me={me} onOpen={open} unread={unread} openId={openChat?.id} online={online} />
       </div>
       <div className="chat-main">
         {openChat ? (
@@ -1584,6 +1583,7 @@ export default function Chats({ me, onChatRead, unread, onCall, requestOpen, onR
             chat={openChat}
             onBack={() => setOpenChat(null)}
             onCall={onCall}
+            online={online}
           />
         ) : (
           <div className="no-chat">

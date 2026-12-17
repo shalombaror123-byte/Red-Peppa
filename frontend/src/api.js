@@ -50,6 +50,7 @@ export const api = {
   // users / directory
   getUsers: () => request('/users'),
   pollCheck: () => request('/poll'),
+  ping: () => request('/ping', { method: 'POST' }),
   login: (name, password) =>
     request('/login', { method: 'POST', body: JSON.stringify({ name, password }) }),
   addUser: (user) => request('/users', { method: 'POST', body: JSON.stringify(user) }),

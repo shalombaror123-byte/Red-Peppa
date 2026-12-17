@@ -70,6 +70,7 @@ export default function App() {
   const [callsUnread, setCallsUnread] = useState(false)
   const [feedUnread, setFeedUnread] = useState(false)
   const [callPeer, setCallPeer] = useState(null)
+  const [online, setOnline] = useState([])
   const [warning, setWarning] = useState(null)
   const banDismissed = useRef(null)
   const [error, setError] = useState(null)
@@ -113,6 +114,24 @@ export default function App() {
   }, [loadUsers])
 
   useVersionPoll(loadUsers, 15000)
+
+  // Presence heartbeat — keeps "online" fresh without burning KV bandwidth.
+  useEffect(() => {
+    if (!me) return
+    const beat = () => {
+      if (!document.hidden) api.ping().catch(() => {})
+    }
+    beat()
+    const t = setInterval(beat, 45000)
+    const onVis = () => {
+      if (!document.hidden) beat()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [me])
 
   const loginAtRef = useRef(0)
 
@@ -461,7 +480,8 @@ export default function App() {
     let lastV = null
     const tick = async () => {
       try {
-        const { v } = await api.pollCheck()
+        const { v, on } = await api.pollCheck()
+        setOnline(on || [])
         if (v === lastV) return
         lastV = v
       } catch {
@@ -525,6 +545,11 @@ export default function App() {
             <img src="/pepper.png" alt="" className="logo" /> Red Peppa
           </h1>
           <div className="me-chip">
+            {online.length > 0 && (
+              <span className="online-count" title="Classmates online now">
+                🟢 {online.length} online
+              </span>
+            )}
             <span>{me.name}</span>
             <div className="me-menu" ref={menuRef}>
               <button
@@ -611,6 +636,7 @@ export default function App() {
             onCall={setCallPeer}
             requestOpen={openChatReq}
             onRequestHandled={() => setOpenChatReq(null)}
+            online={online}
           />
         )}
         {tab === 'important' && (
@@ -630,7 +656,7 @@ export default function App() {
         )}
         {tab === 'requests' && me.admin && <Requests />}
         {tab === 'directory' && (
-          <Directory me={me} users={users} onRefresh={loadUsers} onMeUpdate={setMe} />
+          <Directory me={me} users={users} onRefresh={loadUsers} onMeUpdate={setMe} online={online} />
         )}
         {tab === 'news' && (
           <PostBoard

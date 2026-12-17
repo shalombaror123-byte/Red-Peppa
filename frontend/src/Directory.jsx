@@ -111,7 +111,7 @@ function EditRow({ me, onDone, onMeUpdate }) {
   )
 }
 
-export default function Directory({ me, users, onRefresh, onMeUpdate }) {
+export default function Directory({ me, users, onRefresh, onMeUpdate, online = [] }) {
   const [editing, setEditing] = useState(false)
   const [removing, setRemoving] = useState(null)
 
@@ -153,6 +153,7 @@ export default function Directory({ me, users, onRefresh, onMeUpdate }) {
                   ) : (
                     u.name[0]?.toUpperCase()
                   )}
+                  {online.includes(u.id) && <i className="on-dot" />}
                 </span>{' '}
                 {u.name}
                 {u.id === me.id && <span className="muted"> (you)</span>}
