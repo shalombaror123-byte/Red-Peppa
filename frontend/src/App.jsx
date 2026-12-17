@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, urlB64ToUint8 } from './api'
 import { useVersionPoll } from './poll'
+import InstallApp from './InstallApp'
 import Login from './Login'
 import Chats from './Chats'
 import Directory from './Directory'
@@ -535,6 +536,7 @@ export default function App() {
               </button>
               {menuOpen && (
                 <div className="me-dropdown">
+                  <InstallApp className="menu-item" />
                   <button onClick={() => { setMenuOpen(false); toggleTheme() }}>
                     {theme === 'dark' ? '☀️ Light mode' : '🌙 Dark mode'}
                   </button>
