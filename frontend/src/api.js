@@ -68,6 +68,11 @@ export const api = {
     request(`/messages/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   reactMessage: (id, body) =>
     request(`/messages/${id}/react`, { method: 'POST', body: JSON.stringify(body) }),
+  starMessage: (id, user, on) =>
+    request(`/messages/${id}/star`, { method: 'POST', body: JSON.stringify({ user, on }) }),
+  pinMessage: (id, user, on) =>
+    request(`/messages/${id}/pin`, { method: 'POST', body: JSON.stringify({ user, on }) }),
+  getStarred: (userId) => request(`/messages/starred/${userId}`),
   getIce: () => request('/calls/ice'),
   startCall: (body) =>
     request('/calls', { method: 'POST', body: JSON.stringify(body) }),

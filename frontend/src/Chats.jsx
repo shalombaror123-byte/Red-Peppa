@@ -207,6 +207,49 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(null)
   const searchTimer = useRef(null)
+  const [starredOpen, setStarredOpen] = useState(false)
+  const [starred, setStarred] = useState([])
+  const [manualUnread, setManualUnread] = useState(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem('rp-manual-unread') || '[]'))
+    } catch {
+      return new Set()
+    }
+  })
+
+  const markUnread = (c) => {
+    setMenuFor(null)
+    setManualUnread((s) => {
+      const n = new Set(s)
+      if (n.has(c.id)) n.delete(c.id)
+      else n.add(c.id)
+      localStorage.setItem('rp-manual-unread', JSON.stringify([...n]))
+      return n
+    })
+  }
+
+  // Opening a chat clears its manual "mark as unread" flag.
+  const openAndRead = (c) => {
+    if (manualUnread.has(c.id)) {
+      setManualUnread((s) => {
+        const n = new Set(s)
+        n.delete(c.id)
+        localStorage.setItem('rp-manual-unread', JSON.stringify([...n]))
+        return n
+      })
+    }
+    onOpen(c)
+  }
+
+  const openStarred = async () => {
+    setStarredOpen(true)
+    try {
+      const d = await api.getStarred(me.id)
+      setStarred(d.messages || [])
+    } catch {
+      setStarred([])
+    }
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -267,13 +310,22 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
   }
 
   const searchBox = (
-    <input
-      className="chat-search"
-      type="text"
-      placeholder="🔍 Search messages…"
-      value={query}
-      onChange={(e) => setQuery(e.target.value)}
-    />
+    <div className="chat-tools">
+      <input
+        className="chat-search"
+        type="text"
+        placeholder="🔍 Search messages…"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <button
+        className="link star-btn"
+        title="Starred messages"
+        onClick={openStarred}
+      >
+        ⭐
+      </button>
+    </div>
   )
 
   if (error) return <div className="banner error">{error}</div>
@@ -302,10 +354,10 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
       <button
         className={
           'chat-item' +
-          (unread?.has(c.id) ? ' unread' : '') +
+          (unread?.has(c.id) || manualUnread.has(c.id) ? ' unread' : '') +
           (openId === c.id ? ' active' : '')
         }
-        onClick={() => onOpen(c)}
+        onClick={() => openAndRead(c)}
       >
         <span
           className={`avatar ${c.group ? 'group' : ''}`}
@@ -341,7 +393,7 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
                     : ''}
               </small>
             )}
-            {(c.unread > 0 || unread?.has(c.id)) && (
+            {(c.unread > 0 || unread?.has(c.id) || manualUnread.has(c.id)) && (
               <span className="unread-pill">{c.unread > 0 ? c.unread : ''}</span>
             )}
           </span>
@@ -384,6 +436,9 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
               {c.pinned ? '📌 Unpin' : '📌 Pin to top'}
             </button>
           )}
+          <button onClick={() => markUnread(c)}>
+            {manualUnread.has(c.id) ? '✅ Mark as read' : '◉ Mark as unread'}
+          </button>
           <button onClick={() => pref(c.id, 'muted', !c.muted)}>
             {c.muted ? '🔔 Unmute' : '🔇 Mute'}
           </button>
@@ -446,6 +501,53 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
       {visible.map(renderChat)}
         </>
       )}
+      {starredOpen && (
+        <div className="msg-overlay" onClick={() => setStarredOpen(false)}>
+          <div className="seen-card starred-card" onClick={(e) => e.stopPropagation()}>
+            <h3>⭐ Starred messages</h3>
+            {starred.length === 0 && (
+              <p className="muted">Nothing starred yet — hold a message and tap ⭐ Star.</p>
+            )}
+            {starred.map((s) => (
+              <button
+                key={s.id}
+                className="chat-item starred-row"
+                onClick={() => {
+                  setStarredOpen(false)
+                  onOpen({
+                    id: s.chat_id,
+                    name: s.chat_label,
+                    group: s.chat_id === 'group',
+                    saved: s.chat_id === me.id,
+                  })
+                }}
+              >
+                <span className="chat-item-body">
+                  <span className="chat-item-name">
+                    {s.sender_name}
+                    <small className="presence"> · {s.chat_label}</small>
+                  </span>
+                  <span className="chat-item-last">
+                    {s.kind === 'image'
+                      ? '📷 Photo'
+                      : s.kind === 'audio'
+                        ? '🎤 Voice message'
+                        : s.kind === 'file'
+                          ? `📄 ${s.file_name || 'File'}`
+                          : s.kind === 'poll'
+                            ? '📊 Poll'
+                            : s.text}
+                  </span>
+                </span>
+                <span className="chat-item-time">{fmtTime(s.ts)}</span>
+              </button>
+            ))}
+            <button className="link" onClick={() => setStarredOpen(false)}>
+              Close
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -497,6 +599,9 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
   const [reactFor, setReactFor] = useState(null)
   const [replyTo, setReplyTo] = useState(null)
   const [seenInfo, setSeenInfo] = useState(null)
+  const [pinned, setPinned] = useState(null)
+  const [forward, setForward] = useState(null)
+  const [fwdTargets, setFwdTargets] = useState(null)
   const [pollOpen, setPollOpen] = useState(false)
   const [pollQ, setPollQ] = useState('')
   const [pollOpts, setPollOpts] = useState(['', ''])
@@ -559,6 +664,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
         : await api.getDmMessages(chat.id, me.id)
       setMessages(d.messages)
       setTyping(d.typing || [])
+      setPinned(d.pinned || null)
       if (!chat.group) setPeerSeen(d.peer_last_seen || 0)
       setError(null)
     } catch (err) {
@@ -624,6 +730,66 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
     } catch (err) {
       setError(err.message)
     }
+  }
+
+  const isStarred = (m) => (m.starred_by || []).includes(me.id)
+
+  const star = async (m) => {
+    setMsgMenu(null)
+    try {
+      await api.starMessage(m.id, me.id, !isStarred(m))
+      await refresh()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const pin = async (m) => {
+    setMsgMenu(null)
+    try {
+      await api.pinMessage(m.id, me.id, pinned?.id !== m.id)
+      await refresh()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const openForward = (m) => {
+    setMsgMenu(null)
+    setForward(m)
+    setFwdTargets(null)
+    api
+      .getChatList(me.id)
+      .then((d) => setFwdTargets(d.chats || []))
+      .catch(() => setFwdTargets([]))
+  }
+
+  const doForward = async (m, target) => {
+    const payload = {
+      sender: me.id,
+      to: target.id,
+      text: m.text || '',
+      kind: m.kind || 'text',
+      media: m.media || '',
+      file_name: m.file_name || '',
+      fwd: true,
+    }
+    if (payload.kind === 'poll') {
+      payload.kind = 'text'
+      payload.text = `📊 ${m.poll?.question || 'Poll'}`
+    }
+    setForward(null)
+    try {
+      await api.sendMessage(payload)
+      if (target.id === chat.id) await refresh()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const copyText = (m) => {
+    setMsgMenu(null)
+    navigator.clipboard?.writeText(m.text).catch(() => {})
   }
 
   const sendPoll = async () => {
@@ -972,6 +1138,40 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
         )}
       </div>
 
+      {pinned && (
+        <div
+          className="pin-banner"
+          onClick={() =>
+            document
+              .getElementById(`msg-${pinned.id}`)
+              ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          }
+        >
+          <span className="pin-ico">📌</span>
+          <span className="pin-text">
+            <strong>{pinned.sender_name}</strong>{' '}
+            {pinned.kind === 'image'
+              ? '📷 Photo'
+              : pinned.kind === 'audio'
+                ? '🎤 Voice message'
+                : pinned.kind === 'file'
+                  ? `📄 ${pinned.file_name || 'File'}`
+                  : pinned.kind === 'poll'
+                    ? `📊 ${pinned.text}`
+                    : pinned.text}
+          </span>
+          <button
+            className="link pin-unpin"
+            title="Unpin"
+            onClick={(e) => {
+              e.stopPropagation()
+              api.pinMessage(pinned.id, me.id, false).then(refresh).catch(() => {})
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <div className="messages">
         {msgMenu && (
           <div className="msg-overlay" onClick={() => setMsgMenu(null)} />
@@ -1000,6 +1200,44 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
             </div>
           </div>
         )}
+        {forward && (
+          <div className="call-overlay" onClick={() => setForward(null)}>
+            <div className="call-card fwd-card" onClick={(e) => e.stopPropagation()}>
+              <h3>↗ Forward to…</h3>
+              <div className="fwd-list">
+                {!fwdTargets && <p className="muted">Loading…</p>}
+                {(fwdTargets || [])
+                  .filter((c) => !c.saved && !c.archived)
+                  .map((c) => (
+                    <button
+                      key={c.id}
+                      className="chat-item fwd-row"
+                      onClick={() => doForward(forward, c)}
+                    >
+                      <span className={`avatar small ${c.group ? 'group' : ''}`}>
+                        {c.avatar ? (
+                          <img src={mediaUrl(c.avatar)} alt="" className="avatar-img" />
+                        ) : c.group ? (
+                          '👥'
+                        ) : (
+                          c.name[0]?.toUpperCase()
+                        )}
+                      </span>
+                      <span className="chat-item-body">
+                        <span className="chat-item-name">{c.name}</span>
+                      </span>
+                    </button>
+                  ))}
+                {fwdTargets && fwdTargets.length === 0 && (
+                  <p className="muted">No chats to forward to</p>
+                )}
+              </div>
+              <button className="link" onClick={() => setForward(null)}>
+                cancel
+              </button>
+            </div>
+          </div>
+        )}
         {messages.map((m, i) => (
           <Fragment key={m.id}>
             {(i === 0 || fmtDay(messages[i - 1].ts) !== fmtDay(m.ts)) && (
@@ -1008,6 +1246,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
               </div>
             )}
           <div
+            id={`msg-${m.id}`}
             className={`bubble ${m.sender === me.id ? 'mine' : 'theirs'}${msgMenu === m.id ? ' menu-open' : ''}`}
           >
             <span className="msg-menu-wrap">
@@ -1068,6 +1307,23 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
                       >
                         ↩ Reply
                       </button>
+                      <button className="menu-item" onClick={() => star(m)}>
+                        {isStarred(m) ? '⭐ Unstar' : '⭐ Star'}
+                      </button>
+                      <button className="menu-item" onClick={() => openForward(m)}>
+                        ↗ Forward
+                      </button>
+                      <button className="menu-item" onClick={() => pin(m)}>
+                        {pinned?.id === m.id ? '📌 Unpin' : '📌 Pin to top'}
+                      </button>
+                      {(m.kind || 'text') === 'text' && (
+                        <button
+                          className="menu-item"
+                          onClick={() => copyText(m)}
+                        >
+                          📋 Copy
+                        </button>
+                      )}
                       {m.sender !== me.id && (
                         <button
                           className="menu-item"
@@ -1125,6 +1381,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
             {chat.group && m.sender !== me.id && (
               <div className="bubble-sender">{m.sender_name}</div>
             )}
+            {m.fwd && <div className="fwd-tag">↗ Forwarded</div>}
             {m.reply_to && (
               <div className="reply-quote">
                 <strong>{m.reply_to.name}</strong>
@@ -1183,6 +1440,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
             )}
             <div className="bubble-time">
               {m.edited && <span className="edited-tag">edited</span>}
+              {isStarred(m) && <span className="star-tag">⭐</span>}
               {fmtTime(m.ts)}
               {m.sender === me.id && (
                 <span className={m.seen ? 'ticks seen' : 'ticks'}>✓✓</span>

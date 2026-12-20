@@ -3228,3 +3228,101 @@ button.home-row:hover {
   border-color: var(--red);
   box-shadow: 0 0 12px var(--glow);
 }
+
+/* ---------- pin banner / forward / star ---------- */
+
+.pin-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 16px 6px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--red);
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--ink);
+  flex-shrink: 0;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 18%);
+}
+
+.pin-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pin-ico {
+  font-size: 0.9rem;
+}
+
+.pin-unpin {
+  color: var(--muted);
+}
+
+.fwd-tag {
+  font-size: 0.72rem;
+  font-style: italic;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.bubble.mine .fwd-tag {
+  color: rgb(255 255 255 / 75%);
+}
+
+.star-tag {
+  margin-right: 2px;
+}
+
+.chat-tools {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0 0 6px;
+}
+
+.chat-tools .chat-search {
+  flex: 1;
+}
+
+.star-btn {
+  font-size: 1.05rem;
+  padding: 6px 8px;
+}
+
+.fwd-card {
+  width: min(340px, 88vw);
+  max-height: 70dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.fwd-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+.fwd-row {
+  width: 100%;
+  border-radius: 12px;
+}
+
+.starred-card {
+  width: min(360px, 90vw);
+  max-height: 75dvh;
+  overflow-y: auto;
+}
+
+.starred-row {
+  width: 100%;
+  border-radius: 12px;
+  text-align: left;
+}

@@ -94,6 +94,7 @@ EMPTY_DATA = {
     "blocked_names": [],  # names that can't sign up again
     "signup_code": "",    # when set, new signups must supply it
     "errors": [],     # {ts, path, err} recent server errors (admin only)
+    "chat_pins": {},  # {"group" | "dm:a:b" (sorted): message_id} pinned-in-chat
 }
 
 
@@ -292,6 +293,7 @@ class MessageIn(BaseModel):
     poll: Optional[dict] = None  # {question, options[]} for kind="poll"
     wave: Optional[list[float]] = None  # amplitude bars for audio messages
     reply_to: Optional[dict] = None  # {name, text} snapshot of quoted message
+    fwd: bool = False  # marks a forwarded message
 
 
 class MediaIn(BaseModel):
@@ -508,7 +510,7 @@ def group_messages(request: Request, since: float = 0, me: str = ""):
         for uid, ts in data.get("typing", {}).get("group", {}).items()
         if ts > cutoff and uid != me
     ]
-    return {"messages": msgs, "typing": typing}
+    return {"messages": msgs, "typing": typing, "pinned": _pinned_msg(data, "group", names)}
 
 
 @app.get("/api/messages/dm/{other_id}")
@@ -565,6 +567,7 @@ def dm_messages(other_id: str, request: Request, me: str = "", since: float = 0)
         "typing": typing,
         "peer_last_seen": peer_seen,
         "peer_avatar": peer.get("avatar", ""),
+        "pinned": _pinned_msg(data, "dm:" + ":".join(sorted([me, other_id])), names),
     }
 
 
@@ -920,6 +923,8 @@ def send_message(msg: MessageIn, request: Request):
             if kind == "audio"
             else [],
             "reactions": [],  # [{user, emoji}]
+            "starred_by": [],  # [user_id] who starred this message
+            "fwd": bool(msg.fwd),
             "reply_to": msg.reply_to,
             "ts": now_ts(),
         }
@@ -1375,6 +1380,114 @@ def react_message(message_id: str, body: ReactIn, request: Request):
         reactions.append({"user": body.user, "emoji": body.emoji})
         save_data(data)
         return msg
+
+
+class MsgFlagIn(BaseModel):
+    user: str
+    on: bool = True
+
+
+def _chat_key(msg: dict) -> str:
+    if msg["to"] == "group":
+        return "group"
+    return "dm:" + ":".join(sorted([msg["sender"], msg["to"]]))
+
+
+@app.post("/api/messages/{message_id}/star")
+def star_message(message_id: str, body: MsgFlagIn, request: Request):
+    """Star/unstar a message for yourself (starred list is per-user)."""
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != body.user:
+            raise HTTPException(status_code=403, detail="Not your account")
+        msg = next(
+            (m for m in data["messages"] if m["id"] == message_id), None
+        )
+        if msg is None:
+            raise HTTPException(status_code=404, detail="Message not found")
+        starred = msg.setdefault("starred_by", [])
+        if body.on and body.user not in starred:
+            starred.append(body.user)
+        elif not body.on and body.user in starred:
+            starred.remove(body.user)
+        save_data(data)
+        return msg
+
+
+@app.post("/api/messages/{message_id}/pin")
+def pin_message(message_id: str, body: MsgFlagIn, request: Request):
+    """Pin/unpin a message to the top of its chat."""
+    with _lock:
+        data = load_data()
+        actor = auth_any(data, request)
+        if actor["id"] != body.user:
+            raise HTTPException(status_code=403, detail="Not your account")
+        msg = next(
+            (m for m in data["messages"] if m["id"] == message_id), None
+        )
+        if msg is None:
+            raise HTTPException(status_code=404, detail="Message not found")
+        key = _chat_key(msg)
+        pins = data.setdefault("chat_pins", {})
+        if body.on:
+            pins[key] = {"id": message_id, "by": body.user, "ts": now_ts()}
+        else:
+            pins.pop(key, None)
+        save_data(data)
+        return {"pinned": pins.get(key)}
+
+
+def _pinned_msg(data: dict, key: str, names: dict):
+    pin = data.get("chat_pins", {}).get(key)
+    if not pin:
+        return None
+    msg = next(
+        (m for m in data["messages"] if m["id"] == pin.get("id")), None
+    )
+    if msg is None:
+        return None
+    return {
+        "id": msg["id"],
+        "sender_name": names.get(msg["sender"], "?"),
+        "text": msg.get("text", ""),
+        "kind": msg.get("kind", "text"),
+        "file_name": msg.get("file_name", ""),
+        "by": names.get(pin.get("by"), "?"),
+    }
+
+
+@app.get("/api/messages/starred/{user_id}")
+def starred_messages(user_id: str, request: Request):
+    """The user's starred messages across all chats."""
+    data = load_data()
+    actor = auth_any(data, request)
+    if actor["id"] != user_id:
+        raise HTTPException(status_code=403, detail="Not your account")
+    names = {u["id"]: u["name"] for u in data["users"]}
+    out = []
+    for m in data["messages"]:
+        if user_id not in m.get("starred_by", []):
+            continue
+        if m["to"] == "group":
+            chat_label, chat_id = "Class Group", "group"
+        else:
+            other = m["to"] if m["sender"] == user_id else m["sender"]
+            chat_label, chat_id = names.get(other, "?"), other
+        out.append(
+            {
+                "id": m["id"],
+                "ts": m["ts"],
+                "kind": m.get("kind", "text"),
+                "text": m.get("text", ""),
+                "file_name": m.get("file_name", ""),
+                "sender_name": names.get(m["sender"], "?"),
+                "chat_label": chat_label,
+                "chat_id": chat_id,
+            }
+        )
+    out.sort(key=lambda x: x["ts"], reverse=True)
+    return {"messages": out[:100]}
 
 
 class VoteIn(BaseModel):
