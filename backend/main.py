@@ -434,6 +434,7 @@ def update_user(user_id: str, update: UserUpdate, request: Request):
             av = update.avatar.strip()
             if av and not (
                 av.startswith("media:")
+                or av.startswith("/avatars/")
                 or av.startswith("http://")
                 or av.startswith("https://")
             ):

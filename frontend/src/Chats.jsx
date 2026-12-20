@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { api, mediaUrl } from './api'
 import { compressImage } from './image'
 import { useVersionPoll } from './poll'
 import { openChatId } from './state'
-import { fmtLastSeen, fmtLastSeenShort, fmtTime } from './time'
+import { fmtDay, fmtLastSeen, fmtLastSeenShort, fmtTime } from './time'
 
 const POLL_MS = 2000
 
@@ -1000,9 +1000,14 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
             </div>
           </div>
         )}
-        {messages.map((m) => (
+        {messages.map((m, i) => (
+          <Fragment key={m.id}>
+            {(i === 0 || fmtDay(messages[i - 1].ts) !== fmtDay(m.ts)) && (
+              <div className="day-sep">
+                <span>{fmtDay(m.ts)}</span>
+              </div>
+            )}
           <div
-            key={m.id}
             className={`bubble ${m.sender === me.id ? 'mine' : 'theirs'}${msgMenu === m.id ? ' menu-open' : ''}`}
           >
             <span className="msg-menu-wrap">
@@ -1184,6 +1189,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
               )}
             </div>
           </div>
+          </Fragment>
         ))}
         {messages.length === 0 && (
           <p className="muted center">No messages yet — say hi!</p>

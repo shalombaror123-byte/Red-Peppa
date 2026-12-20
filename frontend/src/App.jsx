@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, mediaUrl, urlB64ToUint8 } from './api'
-import { compressImage } from './image'
 import { useVersionPoll } from './poll'
+import AvatarPicker from './AvatarPicker'
 import InstallApp from './InstallApp'
 import Login from './Login'
 import Chats from './Chats'
@@ -190,22 +190,7 @@ export default function App() {
 
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
-  const photoRef = useRef(null)
-
-  // Profile photo: pick → compress → upload → save. Same flow as Directory.
-  const pickPhoto = async (e) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    try {
-      const dataUrl = await compressImage(file)
-      const { id } = await api.uploadMedia(dataUrl, file.name)
-      const updated = await api.updateUser(me.id, { avatar: `media:${id}` })
-      setMe(updated)
-    } catch {
-      // upload failed — user can retry from the menu
-    }
-  }
+  const [avatarPick, setAvatarPick] = useState(false)
 
   useEffect(() => {
     if (!menuOpen) return
@@ -575,13 +560,6 @@ export default function App() {
               )}
             </span>
             <span>{me.name}</span>
-            <input
-              ref={photoRef}
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={pickPhoto}
-            />
             <div className="me-menu" ref={menuRef}>
               <button
                 className="link menu-btn"
@@ -592,7 +570,7 @@ export default function App() {
               </button>
               {menuOpen && (
                 <div className="me-dropdown">
-                  <button onClick={() => { setMenuOpen(false); photoRef.current?.click() }}>
+                  <button onClick={() => { setMenuOpen(false); setAvatarPick(true) }}>
                     📷 Change photo
                   </button>
                   <InstallApp className="menu-item" />
@@ -736,6 +714,16 @@ export default function App() {
         outgoing={callPeer}
         onDone={() => setCallPeer(null)}
       />
+      {avatarPick && (
+        <AvatarPicker
+          me={me}
+          onPicked={(u) => {
+            setAvatarPick(false)
+            setMe(u)
+          }}
+          onDone={() => setAvatarPick(false)}
+        />
+      )}
       {me.banned_until !== undefined &&
         (me.banned_until === -1 ||
           me.banned_until > Date.now() / 1000) &&

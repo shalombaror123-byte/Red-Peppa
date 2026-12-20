@@ -60,6 +60,25 @@ export function fmtLastSeenShort(ts) {
   return `seen ${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}`
 }
 
+// Day-separator label for chat history: "Today", "Yesterday", or the date.
+export function fmtDay(ts) {
+  const d = new Date(ts * 1000)
+  const now = new Date()
+  const yesterday = new Date()
+  yesterday.setDate(now.getDate() - 1)
+  const sameDay = (a, b) =>
+    a.getDate() === b.getDate() &&
+    a.getMonth() === b.getMonth() &&
+    a.getFullYear() === b.getFullYear()
+  if (sameDay(d, now)) return 'Today'
+  if (sameDay(d, yesterday)) return 'Yesterday'
+  return d.toLocaleDateString([], {
+    day: 'numeric',
+    month: 'short',
+    year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+  })
+}
+
 export function fmtDate(ts) {
   return new Date(ts * 1000).toLocaleString([], {
     month: 'short',
