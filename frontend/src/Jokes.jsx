@@ -1,3 +1,4 @@
+import Ava from './Ava'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
 import { fmtDate } from './time'
@@ -71,9 +72,7 @@ export default function Jokes({ me }) {
         {data?.jokes?.map((j) => (
           <div key={j.id} className="post">
             <div className="post-header">
-              <span className="avatar small">
-                {j.author_name?.[0]?.toUpperCase() || '?'}
-              </span>
+              <Ava name={j.author_name} small />
               <strong>{j.author_name}</strong>
               <span className="muted small">{fmtDate(j.ts)}</span>
             </div>

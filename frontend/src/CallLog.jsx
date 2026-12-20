@@ -1,3 +1,5 @@
+import Ava from './Ava'
+import Icon from './Icon'
 import { useCallback, useState } from 'react'
 import { api } from './api'
 import { useVersionPoll } from './poll'
@@ -29,7 +31,7 @@ export default function CallLog({ me, onCall }) {
       {error && <p className="error">{error}</p>}
       {calls.length === 0 && (
         <p className="board-empty">
-          No calls yet — tap 📞 inside a chat to start one.
+          No calls yet. Open a chat with a classmate and tap the phone to start one.
         </p>
       )}
       {calls.map((c) => {
@@ -46,7 +48,7 @@ export default function CallLog({ me, onCall }) {
             : 'Incoming'
         return (
           <div key={c.id} className="call-log-row">
-            <span className="avatar">{name[0]?.toUpperCase()}</span>
+            <Ava name={name} />
             <span className="call-log-body">
               <strong className={missed && !outgoing ? 'missed' : ''}>
                 {name}
@@ -60,7 +62,7 @@ export default function CallLog({ me, onCall }) {
             </span>
             <span className="call-log-time">{fmtDate(c.ts)}</span>
             <button
-              className="link call-back"
+              className="icon-btn call-back"
               title={c.video ? 'Video call back' : 'Voice call back'}
               onClick={() =>
                 onCall({
@@ -70,7 +72,7 @@ export default function CallLog({ me, onCall }) {
                 })
               }
             >
-              {c.video ? '📹' : '📞'}
+              <Icon name={c.video ? 'video' : 'call'} />
             </button>
           </div>
         )

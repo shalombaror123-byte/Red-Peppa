@@ -1,9 +1,11 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { api, mediaUrl } from './api'
+import Ava, { initial, toneOf } from './Ava'
+import Icon from './Icon'
 import { compressImage } from './image'
 import { useVersionPoll } from './poll'
 import { openChatId } from './state'
-import { fmtDay, fmtLastSeen, fmtLastSeenShort, fmtTime } from './time'
+import { fmtChatTime, fmtDay, fmtLastSeen, fmtLastSeenShort, fmtTime } from './time'
 
 const POLL_MS = 2000
 
@@ -145,7 +147,7 @@ function PollMsg({ msg, meId, onVote }) {
       .map(([uid]) => names[uid] || '?')
   return (
     <div className="poll">
-      <div className="poll-q">📊 {poll.question}</div>
+      <div className="poll-q">{poll.question}</div>
       {poll.options.map((o, i) => {
         const voters = votersFor(i)
         return (
@@ -265,7 +267,10 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
 
   useEffect(() => {
     if (!menuFor) return
-    const close = () => setMenuFor(null)
+    // Presses inside the menu must reach its buttons first.
+    const close = (e) => {
+      if (!e.target.closest('.chat-menu, .chat-menu-btn')) setMenuFor(null)
+    }
     document.addEventListener('pointerdown', close)
     return () => document.removeEventListener('pointerdown', close)
   }, [menuFor])
@@ -311,19 +316,24 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
 
   const searchBox = (
     <div className="chat-tools">
-      <input
-        className="chat-search"
-        type="text"
-        placeholder="🔍 Search messages…"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      <label className="search-wrap">
+        <Icon name="search" size={20} />
+        <input
+          className="chat-search"
+          type="text"
+          aria-label="Search messages"
+          placeholder="Search messages"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </label>
       <button
-        className="link star-btn"
+        className="icon-btn star-btn"
+        aria-label="Starred messages"
         title="Starred messages"
         onClick={openStarred}
       >
-        ⭐
+        <Icon name="star" size={22} />
       </button>
     </div>
   )
@@ -350,7 +360,14 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
   const archived = chats.filter((c) => c.archived)
 
   const renderChat = (c) => (
-    <div key={c.id} className="chat-row">
+    <div
+      key={c.id}
+      className={
+        `chat-row tone-${toneOf(c.name)}` +
+        (c.group ? ' is-group' : '') +
+        (menuFor === c.id ? ' menu-open' : '')
+      }
+    >
       <button
         className={
           'chat-item' +
@@ -359,64 +376,46 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
         }
         onClick={() => openAndRead(c)}
       >
-        <span
-          className={`avatar ${c.group ? 'group' : ''}`}
-          style={
-            !c.group && !c.avatar
-              ? { background: avatarColor(c.name) }
-              : undefined
-          }
-        >
-          {c.avatar ? (
-            <img src={mediaUrl(c.avatar)} alt="" className="avatar-img" />
-          ) : c.group ? (
-            '👥'
-          ) : (
-            c.name[0]?.toUpperCase()
-          )}
-        </span>
+        <Ava
+          name={c.name}
+          avatar={c.avatar}
+          group={c.group}
+          on={!c.group && !c.saved && online.includes(c.id)}
+        />
         <span className="chat-item-body">
           <span className="chat-item-name">
-            {c.name}
-            {c.pinned && <span className="chat-flag">📌</span>}
-            {c.muted && <span className="chat-flag">🔇</span>}
-            {!c.group && !c.saved && (
-              <small
-                className={
-                  online.includes(c.id) ? 'presence online' : 'presence'
-                }
-              >
-                {online.includes(c.id)
-                  ? ' ● online'
-                  : c.last_seen > 0
-                    ? ` · ${fmtLastSeenShort(c.last_seen)}`
-                    : ''}
-              </small>
-            )}
-            {(c.unread > 0 || unread?.has(c.id) || manualUnread.has(c.id)) && (
-              <span className="unread-pill">{c.unread > 0 ? c.unread : ''}</span>
+            <span className="chat-name-text">{c.name}</span>
+            {c.pinned && <span className="chat-flag" title="Pinned"><Icon name="pin" size={15} /></span>}
+            {c.muted && <span className="chat-flag" title="Muted"><Icon name="mute" size={15} /></span>}
+            {!c.group && !c.saved && !online.includes(c.id) && c.last_seen > 0 && (
+              <small className="presence">{fmtLastSeenShort(c.last_seen)}</small>
             )}
           </span>
           <span className="chat-item-last">
-            {c.last_mine && (
+            {c.last_mine && c.last_ts > 0 && (
               <span className={c.seen ? 'ticks seen' : 'ticks'}>✓✓ </span>
             )}
             {c.last_kind === 'image'
-              ? `📷 Photo${c.last_text ? `: ${c.last_text}` : ''}`
+              ? `Photo${c.last_text ? `: ${c.last_text}` : ''}`
               : c.last_kind === 'audio'
-                ? '🎤 Voice message'
+                ? 'Voice message'
                 : c.last_kind === 'file'
-                  ? `📄 ${c.last_text || 'File'}`
+                  ? `${c.last_text || 'File'}`
                   : c.last_kind === 'poll'
-                    ? '📊 Poll'
+                    ? 'Poll'
                     : c.last_kind === 'call'
                       ? c.last_text
                       : c.last_text || 'Say hi!'}
           </span>
         </span>
-        {c.last_ts > 0 && (
-          <span className="chat-item-time">{fmtTime(c.last_ts)}</span>
-        )}
+        <span className="chat-item-side">
+          {c.last_ts > 0 && (
+            <span className="chat-item-time">{fmtChatTime(c.last_ts)}</span>
+          )}
+          {(c.unread > 0 || unread?.has(c.id) || manualUnread.has(c.id)) && (
+            <span className="unread-pill">{c.unread > 0 ? c.unread : ''}</span>
+          )}
+        </span>
       </button>
       <button
         type="button"
@@ -427,24 +426,25 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
           setMenuFor(menuFor === c.id ? null : c.id)
         }}
       >
-        ⋮
+        <Icon name="more" size={20} />
       </button>
+      {menuFor === c.id && <div className="menu-catch sheet-bg" />}
       {menuFor === c.id && (
         <div className="chat-menu" onClick={(e) => e.stopPropagation()}>
           {!c.group && (
             <button onClick={() => pref(c.id, 'pinned', !c.pinned)}>
-              {c.pinned ? '📌 Unpin' : '📌 Pin to top'}
+              {c.pinned ? 'Unpin' : 'Pin to top'}
             </button>
           )}
           <button onClick={() => markUnread(c)}>
-            {manualUnread.has(c.id) ? '✅ Mark as read' : '◉ Mark as unread'}
+            {manualUnread.has(c.id) ? 'Mark as read' : 'Mark as unread'}
           </button>
           <button onClick={() => pref(c.id, 'muted', !c.muted)}>
-            {c.muted ? '🔔 Unmute' : '🔇 Mute'}
+            {c.muted ? 'Unmute' : 'Mute'}
           </button>
           {!c.group && (
             <button onClick={() => pref(c.id, 'archived', !c.archived)}>
-              {c.archived ? '📤 Unarchive' : '📥 Archive'}
+              {c.archived ? 'Unarchive' : 'Archive'}
             </button>
           )}
         </div>
@@ -452,9 +452,24 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
     </div>
   )
 
+  const onlineNow = visible.filter((c) => !c.group && !c.saved && online.includes(c.id))
+
   return (
     <div className="chat-list">
       {searchBox}
+      {results === null && onlineNow.length > 0 && (
+        <div className="online-strip">
+          <span className="strip-title">Online now</span>
+          <div className="strip-row">
+            {onlineNow.map((c) => (
+              <button key={c.id} onClick={() => openAndRead(c)}>
+                <Ava name={c.name} avatar={c.avatar} />
+                <span>{c.name.split(' ')[0]}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {results !== null ? (
         <>
           {results.map((r) => (
@@ -470,7 +485,7 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
                 </span>
                 <span className="chat-item-last">{r.text}</span>
               </span>
-              <span className="chat-item-time">{fmtTime(r.ts)}</span>
+              <span className="chat-item-time">{fmtChatTime(r.ts)}</span>
             </button>
           ))}
           {results.length === 0 && (
@@ -486,7 +501,7 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
           className="chat-item archived-row"
           onClick={() => setShowArchived((s) => !s)}
         >
-          <span className="avatar group">📥</span>
+          <span className="ava-wrap"><span className="avatar plain"><Icon name="box" size={22} /></span></span>
           <span className="chat-item-body">
             <span className="chat-item-name">
               Archived{' '}
@@ -498,15 +513,15 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
         </button>
       )}
       {showArchived && archived.map(renderChat)}
-      {visible.map(renderChat)}
+      <div className="chat-rows">{visible.map(renderChat)}</div>
         </>
       )}
       {starredOpen && (
         <div className="msg-overlay" onClick={() => setStarredOpen(false)}>
           <div className="seen-card starred-card" onClick={(e) => e.stopPropagation()}>
-            <h3>⭐ Starred messages</h3>
+            <h3>Starred messages</h3>
             {starred.length === 0 && (
-              <p className="muted">Nothing starred yet — hold a message and tap ⭐ Star.</p>
+              <p className="muted">Nothing starred yet. Tap ⋮ on a message, then Star.</p>
             )}
             {starred.map((s) => (
               <button
@@ -539,7 +554,7 @@ function ChatList({ me, onOpen, unread, openId, online = [] }) {
                             : s.text}
                   </span>
                 </span>
-                <span className="chat-item-time">{fmtTime(s.ts)}</span>
+                <span className="chat-item-time">{fmtChatTime(s.ts)}</span>
               </button>
             ))}
             <button className="link" onClick={() => setStarredOpen(false)}>
@@ -565,24 +580,6 @@ const downloadMedia = async (m) => {
 }
 
 // Deterministic avatar color from a name — colorful initials fallback.
-const AVATAR_COLORS = [
-  '#e53935',
-  '#d81b60',
-  '#8e24aa',
-  '#5e35b1',
-  '#3949ab',
-  '#1e88e5',
-  '#00897b',
-  '#43a047',
-  '#f4511e',
-  '#6d4c41',
-]
-const avatarColor = (name) => {
-  let h = 0
-  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
-  return AVATAR_COLORS[h % AVATAR_COLORS.length]
-}
-
 function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
   const [messages, setMessages] = useState([])
   const [text, setText] = useState(
@@ -593,10 +590,10 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [attachOpen, setAttachOpen] = useState(false)
   const [pickerTab, setPickerTab] = useState('emoji')
   const [msgMenu, setMsgMenu] = useState(null)
   const [editing, setEditing] = useState(null)
-  const [reactFor, setReactFor] = useState(null)
   const [replyTo, setReplyTo] = useState(null)
   const [seenInfo, setSeenInfo] = useState(null)
   const [pinned, setPinned] = useState(null)
@@ -1070,29 +1067,17 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
   }
 
   return (
-    <div className="chat-window">
+    <div className={`chat-window tone-${toneOf(chat.name)}${chat.group ? ' is-group' : ''}`}>
       <div className="chat-header">
-        <button className="link back-btn" onClick={onBack}>
-          ← back
+        <button className="icon-btn back-btn" onClick={onBack} aria-label="Back">
+          <Icon name="back" size={26} />
         </button>
-        <span
-          className={`avatar ${chat.group ? 'group' : ''}`}
-          style={
-            !chat.group && !chat.avatar
-              ? { background: avatarColor(chat.name) }
-              : undefined
-          }
-        >
-          {chat.avatar ? (
-            <img src={mediaUrl(chat.avatar)} alt="" className="avatar-img" />
-          ) : chat.group ? (
-            '👥'
-          ) : (
-            chat.name[0]?.toUpperCase()
-          )}
-        </span>
+        <Ava name={chat.name} avatar={chat.avatar} group={chat.group} />
         <span className="chat-peer">
           <strong>{chat.name}</strong>
+          {chat.group && online.length > 0 && (
+            <small className="presence online">{online.length} online</small>
+          )}
           {!chat.group && !chat.saved && (
             <small
               className={
@@ -1106,11 +1091,11 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
         {!chat.group && !chat.saved && onCall && (
           <span className="call-menu-wrap">
             <button
-              className="link call-btn"
+              className="icon-btn call-btn"
               onClick={() => setCallMenu((o) => !o)}
-              title="Call"
+              aria-label="Call"
             >
-              📞
+              <Icon name="call" />
             </button>
             {callMenu && (
               <span className="msg-menu call-menu">
@@ -1121,7 +1106,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
                     onCall({ id: chat.id, name: chat.name, video: false })
                   }}
                 >
-                  📞 Voice call
+                  <Icon name="call" size={20} /> Voice call
                 </button>
                 <button
                   className="menu-item"
@@ -1130,7 +1115,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
                     onCall({ id: chat.id, name: chat.name, video: true })
                   }}
                 >
-                  📹 Video call
+                  <Icon name="video" size={20} /> Video call
                 </button>
               </span>
             )}
@@ -1147,7 +1132,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
               ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
           }
         >
-          <span className="pin-ico">📌</span>
+          <span className="pin-ico"><Icon name="pin" size={20} /></span>
           <span className="pin-text">
             <strong>{pinned.sender_name}</strong>{' '}
             {pinned.kind === 'image'
@@ -1161,14 +1146,14 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
                     : pinned.text}
           </span>
           <button
-            className="link pin-unpin"
-            title="Unpin"
+            className="icon-btn pin-unpin"
+            aria-label="Unpin"
             onClick={(e) => {
               e.stopPropagation()
               api.pinMessage(pinned.id, me.id, false).then(refresh).catch(() => {})
             }}
           >
-            ✕
+            <Icon name="close" size={18} />
           </button>
         </div>
       )}
@@ -1203,7 +1188,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
         {forward && (
           <div className="call-overlay" onClick={() => setForward(null)}>
             <div className="call-card fwd-card" onClick={(e) => e.stopPropagation()}>
-              <h3>↗ Forward to…</h3>
+              <h3>Forward to</h3>
               <div className="fwd-list">
                 {!fwdTargets && <p className="muted">Loading…</p>}
                 {(fwdTargets || [])
@@ -1214,15 +1199,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
                       className="chat-item fwd-row"
                       onClick={() => doForward(forward, c)}
                     >
-                      <span className={`avatar small ${c.group ? 'group' : ''}`}>
-                        {c.avatar ? (
-                          <img src={mediaUrl(c.avatar)} alt="" className="avatar-img" />
-                        ) : c.group ? (
-                          '👥'
-                        ) : (
-                          c.name[0]?.toUpperCase()
-                        )}
-                      </span>
+                      <Ava name={c.name} avatar={c.avatar} group={c.group} small />
                       <span className="chat-item-body">
                         <span className="chat-item-name">{c.name}</span>
                       </span>
@@ -1233,61 +1210,54 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
                 )}
               </div>
               <button className="link" onClick={() => setForward(null)}>
-                cancel
+                Cancel
               </button>
             </div>
           </div>
         )}
         {messages.map((m, i) => (
           <Fragment key={m.id}>
-            {(i === 0 || fmtDay(messages[i - 1].ts) !== fmtDay(m.ts)) && (
-              <div className="day-sep">
-                <span>{fmtDay(m.ts)}</span>
-              </div>
-            )}
+          {(i === 0 || fmtDay(m.ts) !== fmtDay(messages[i - 1].ts)) && (
+            <div className="day-line">{fmtDay(m.ts)}</div>
+          )}
           <div
             id={`msg-${m.id}`}
-            className={`bubble ${m.sender === me.id ? 'mine' : 'theirs'}${msgMenu === m.id ? ' menu-open' : ''}`}
+            className={`bubble ${m.sender === me.id ? 'mine' : 'theirs'}${msgMenu === m.id ? ' menu-open' : ''}${m.kind === 'sticker' ? ' sticker' : ''} tone-${toneOf(m.sender_name || chat.name)}`}
           >
+            {chat.group && m.sender !== me.id && (
+              <span className="bubble-ava" aria-hidden="true">
+                {initial(m.sender_name)}
+              </span>
+            )}
             <span className="msg-menu-wrap">
               <button
                 className="msg-menu-btn"
                 onClick={() => {
                   setMsgMenu(msgMenu === m.id ? null : m.id)
-                  setReactFor(null)
                 }}
-                title="Message options"
+                aria-label="Message options"
               >
-                ⋮
+                <Icon name="more" size={18} />
               </button>
               {msgMenu === m.id && (
                 <span className="msg-menu">
-                  {reactFor === m.id ? (
-                    <span className="react-row">
-                      {REACT_EMOJIS.map((e) => (
-                        <button
-                          key={e}
-                          className={
-                            (m.reactions || []).some(
-                              (r) => r.user === me.id && r.emoji === e
-                            )
-                              ? 'react-btn mine'
-                              : 'react-btn'
-                          }
-                          onClick={() => react(m, e)}
-                        >
-                          {e}
-                        </button>
-                      ))}
-                    </span>
-                  ) : (
-                    <>
+                  <span className="react-row">
+                    {REACT_EMOJIS.map((e) => (
                       <button
-                        className="menu-item"
-                        onClick={() => setReactFor(m.id)}
+                        key={e}
+                        className={
+                          (m.reactions || []).some(
+                            (r) => r.user === me.id && r.emoji === e
+                          )
+                            ? 'react-btn mine'
+                            : 'react-btn'
+                        }
+                        onClick={() => react(m, e)}
                       >
-                        😀 React
+                        {e}
                       </button>
+                    ))}
+                  </span>
                       <button
                         className="menu-item"
                         onClick={() => {
@@ -1305,23 +1275,23 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
                           setMsgMenu(null)
                         }}
                       >
-                        ↩ Reply
+                        Reply
                       </button>
                       <button className="menu-item" onClick={() => star(m)}>
-                        {isStarred(m) ? '⭐ Unstar' : '⭐ Star'}
+                        {isStarred(m) ? 'Unstar' : 'Star'}
                       </button>
                       <button className="menu-item" onClick={() => openForward(m)}>
-                        ↗ Forward
+                        Forward
                       </button>
                       <button className="menu-item" onClick={() => pin(m)}>
-                        {pinned?.id === m.id ? '📌 Unpin' : '📌 Pin to top'}
+                        {pinned?.id === m.id ? 'Unpin' : 'Pin to top'}
                       </button>
                       {(m.kind || 'text') === 'text' && (
                         <button
                           className="menu-item"
                           onClick={() => copyText(m)}
                         >
-                          📋 Copy
+                          Copy
                         </button>
                       )}
                       {m.sender !== me.id && (
@@ -1332,7 +1302,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
                             reportMsg(m)
                           }}
                         >
-                          🚩 Report
+                        Report
                         </button>
                       )}
                       {m.sender === me.id &&
@@ -1373,15 +1343,13 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
                           Delete
                         </button>
                       )}
-                    </>
-                  )}
                 </span>
               )}
             </span>
             {chat.group && m.sender !== me.id && (
               <div className="bubble-sender">{m.sender_name}</div>
             )}
-            {m.fwd && <div className="fwd-tag">↗ Forwarded</div>}
+            {m.fwd && <div className="fwd-tag">Forwarded</div>}
             {m.reply_to && (
               <div className="reply-quote">
                 <strong>{m.reply_to.name}</strong>
@@ -1398,9 +1366,9 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
                 className="file-bubble"
                 onClick={() => downloadMedia(m)}
               >
-                <span className="file-ico">📄</span>
+                <span className="file-ico"><Icon name="clip" size={20} /></span>
                 <span className="file-name">{m.file_name || 'File'}</span>
-                <span className="file-dl">⬇</span>
+                
               </button>
             )}
             {m.kind === 'poll' && (
@@ -1440,7 +1408,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
             )}
             <div className="bubble-time">
               {m.edited && <span className="edited-tag">edited</span>}
-              {isStarred(m) && <span className="star-tag">⭐</span>}
+              {isStarred(m) && <span className="star-tag" title="Starred"><Icon name="star" size={13} /></span>}
               {fmtTime(m.ts)}
               {m.sender === me.id && (
                 <span className={m.seen ? 'ticks seen' : 'ticks'}>✓✓</span>
@@ -1460,7 +1428,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
       {pollOpen && (
         <div className="call-overlay" onClick={() => setPollOpen(false)}>
           <div className="call-card poll-card" onClick={(e) => e.stopPropagation()}>
-            <h3 className="poll-title">📊 New poll</h3>
+            <h3 className="poll-title">New poll</h3>
             <input
               className="poll-input"
               placeholder="Ask a question…"
@@ -1546,7 +1514,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
         )}
         {aiOpen && (
           <div className="ai-write-bar">
-            <span className="ai-write-title">✨ What should the message say?</span>
+            <span className="ai-write-title">What should the message say?</span>
             <div className="ai-write-row">
               <input
                 placeholder="e.g. wish Noa happy birthday, apologize for being late…"
@@ -1716,71 +1684,48 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
               className="primary"
               onClick={() => stopRecording(true)}
             >
-              Send 🎤
+              Send
             </button>
           </div>
         ) : (
         <form className="composer" onSubmit={send}>
-          <button
-            type="button"
-            className="link"
-            onClick={() => setPickerOpen((o) => !o)}
-            aria-label="Emoji and stickers"
-            disabled={busy}
-          >
-            😀
-          </button>
-          <button
-            type="button"
-            className="link"
-            onClick={() => fileRef.current?.click()}
-            aria-label="Send a photo or file"
-            disabled={busy}
-          >
-            📎
-          </button>
-          {chat.group && (
-            <button
-              type="button"
-              className="link"
-              onClick={() => setPollOpen(true)}
-              aria-label="Create a poll"
-              disabled={busy}
-            >
-              📊
-            </button>
+          {attachOpen && (
+            <>
+              <div className="menu-catch" onClick={() => setAttachOpen(false)} />
+              <div className="attach-menu">
+                <button type="button" onClick={() => { setAttachOpen(false); fileRef.current?.click() }}>
+                  <span className="tone-0"><Icon name="photo" /></span>Photo or file
+                </button>
+                {chat.group && (
+                  <button type="button" onClick={() => { setAttachOpen(false); setPollOpen(true) }}>
+                    <span className="tone-1"><Icon name="poll" /></span>Poll
+                  </button>
+                )}
+                <button type="button" onClick={() => { setAttachOpen(false); setPickerTab('gif'); setPickerOpen(true) }}>
+                  <span className="tone-2"><Icon name="gif" /></span>GIF
+                </button>
+                <button type="button" onClick={() => { setAttachOpen(false); setPickerTab('emoji'); setPickerOpen(true) }}>
+                  <span className="tone-3"><Icon name="smile" /></span>Emoji and stickers
+                </button>
+                <button type="button" onClick={() => { setAttachOpen(false); setAiOpen(true) }}>
+                  <span className="tone-4"><Icon name="ai" /></span>Write it with AI
+                </button>
+              </div>
+            </>
           )}
           <button
             type="button"
-            className="link"
-            onClick={() => {
-              setPickerTab('gif')
-              setPickerOpen(true)
-            }}
+            className={attachOpen ? 'icon-btn plus-btn open' : 'icon-btn plus-btn'}
+            onClick={() => setAttachOpen((o) => !o)}
+            aria-label="Add a photo, file, poll or GIF"
+            aria-expanded={attachOpen}
             disabled={busy}
           >
-            GIF
-          </button>
-          <button
-            type="button"
-            className="link"
-            onClick={() => setAiOpen((o) => !o)}
-            aria-label="Write a message with AI"
-            disabled={busy}
-          >
-            ✨
-          </button>
-          <button
-            type="button"
-            className="link"
-            onClick={startRecording}
-            aria-label="Record a voice message"
-            disabled={busy}
-          >
-            🎤
+            <Icon name="plus" />
           </button>
         <input
-          placeholder="Type a message…"
+          placeholder={chat.group ? 'Message the class' : 'Message'}
+          aria-label="Message"
           value={text}
           onChange={(e) => {
             setText(e.target.value)
@@ -1792,7 +1737,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
                 .catch(() => {})
             }
           }}
-          autoFocus
+          autoFocus={window.innerWidth >= 880} // on phones it would pop the keyboard up
         />
         <input
           ref={fileRef}
@@ -1801,9 +1746,21 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
           hidden
           onChange={pickFile}
         />
-        <button className="primary" type="submit" disabled={busy}>
-          Send
-        </button>
+          {text.trim() ? (
+            <button className="icon-btn send-btn" type="submit" disabled={busy} aria-label="Send">
+              <Icon name="send" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="icon-btn send-btn"
+              onClick={() => { setPickerOpen(false); startRecording() }}
+              aria-label="Record a voice message"
+              disabled={busy}
+            >
+              <Icon name="mic" />
+            </button>
+          )}
         </form>
         )}
       </div>
@@ -1811,7 +1768,7 @@ function ChatWindow({ me, chat, onBack, onCall, online = [] }) {
   )
 }
 
-export default function Chats({ me, onChatRead, unread, onCall, requestOpen, onRequestHandled, online = [] }) {
+export default function Chats({ me, onChatRead, unread, onCall, requestOpen, onRequestHandled, online = [], onInChat }) {
   const [openChat, setOpenChat] = useState(null)
 
   const open = (c) => {
@@ -1826,6 +1783,12 @@ export default function Chats({ me, onChatRead, unread, onCall, requestOpen, onR
     }
     if (requestOpen) onRequestHandled?.()
   }, [requestOpen])
+
+  // Phones hide the top and bottom bars while a chat is open.
+  useEffect(() => {
+    onInChat?.(!!openChat)
+    return () => onInChat?.(false)
+  }, [openChat, onInChat])
 
   // Expose which chat is open so the notifier can suppress its toasts.
   useEffect(() => {
@@ -1853,7 +1816,7 @@ export default function Chats({ me, onChatRead, unread, onCall, requestOpen, onR
           <div className="no-chat">
             <img src="/pepper.png" alt="" className="no-chat-logo" />
             <h2>Red Peppa</h2>
-            <p className="muted">Pick a chat to start talking 🌶️</p>
+            <p className="muted">Pick a chat to start talking</p>
           </div>
         )}
       </div>

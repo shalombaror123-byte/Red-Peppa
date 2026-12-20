@@ -17,45 +17,50 @@ import Feed from './Feed'
 import AI from './AI'
 import { openChatId } from './state'
 import { playDing, resumeAudio } from './sound'
+import Icon from './Icon'
+import ClassHome from './ClassHome'
+import Settings from './Settings'
+import { LOOKS, applyLook, loadLook } from './looks'
+import { toneOf } from './Ava'
 import './App.css'
+import './looks.css'
 
 const STORAGE_KEY = 'class-app-user-id'
-const THEME_KEY = 'class-app-theme'
 
 
 
-function ModeTabs({ theme, onToggle }) {
+// Look switch on the login page; Settings has the full picker.
+function LookTabs({ value, onChange }) {
   return (
     <div className="auth-tabs mode-tabs">
-      <button
-        className={theme === 'light' ? 'auth-tab active' : 'auth-tab'}
-        onClick={() => theme !== 'light' && onToggle()}
-      >
-        light
-      </button>
-      <button
-        className={theme === 'dark' ? 'auth-tab active' : 'auth-tab'}
-        onClick={() => theme !== 'dark' && onToggle()}
-      >
-        dark
-      </button>
+      {LOOKS.map((l) => (
+        <button
+          key={l.id}
+          className={value.look === l.id ? 'auth-tab active' : 'auth-tab'}
+          onClick={() => onChange({ ...value, look: l.id })}
+        >
+          {l.name}
+        </button>
+      ))}
     </div>
   )
 }
 
+// `sub` tabs sit behind "Class" on phones and get their own sidebar rows on desktop.
 const TABS = [
-  { id: 'chats', label: 'Chats' },
-  { id: 'feed', label: 'Feed' },
-  { id: 'ai', label: '🤖 AI' },
-  { id: 'calls', label: 'Calls' },
-  { id: 'important', label: 'Important' },
-  { id: 'reports', label: 'Reports' },
-  { id: 'requests', label: 'Requests' },
-  { id: 'directory', label: 'Directory' },
-  { id: 'news', label: 'News' },
-  { id: 'study', label: 'Study Help' },
-  { id: 'jokes', label: 'Jokes' },
-  { id: 'birthdays', label: 'Birthdays' },
+  { id: 'chats', label: 'Chats', icon: 'chat' },
+  { id: 'feed', label: 'Feed', icon: 'feed' },
+  { id: 'calls', label: 'Calls', icon: 'call' },
+  { id: 'ai', label: 'AI', icon: 'ai' },
+  { id: 'class', label: 'Class', icon: 'grid' },
+  { id: 'important', label: 'Important', icon: 'bell', sub: true, hint: 'Announcements' },
+  { id: 'reports', label: 'Reports', icon: 'flag', sub: true, admin: true, hint: 'Reported messages' },
+  { id: 'requests', label: 'Requests', icon: 'adduser', sub: true, admin: true, hint: 'People who want to join' },
+  { id: 'directory', label: 'Directory', icon: 'people', sub: true, hint: 'Phones and emails' },
+  { id: 'news', label: 'News', icon: 'news', sub: true, hint: 'What’s new in class' },
+  { id: 'study', label: 'Study Help', icon: 'book', sub: true, hint: 'Homework and notes' },
+  { id: 'jokes', label: 'Jokes', icon: 'smile', sub: true, hint: 'Joke of the day' },
+  { id: 'birthdays', label: 'Birthdays', icon: 'cake', sub: true, hint: 'Who’s next' },
 ]
 
 export default function App() {
@@ -75,20 +80,16 @@ export default function App() {
   const [warning, setWarning] = useState(null)
   const banDismissed = useRef(null)
   const [error, setError] = useState(null)
-  const [theme, setTheme] = useState(
-    () => localStorage.getItem(THEME_KEY) || 'dark'
-  )
+  const [look, setLook] = useState(loadLook)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [inChat, setInChat] = useState(false)
+  const [chatsKey, setChatsKey] = useState(0)
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    localStorage.setItem(THEME_KEY, theme)
-  }, [theme])
-
-  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+  useEffect(() => applyLook(look), [look])
 
   const footer = (
     <footer className="app-footer">
-      <ModeTabs theme={theme} onToggle={toggleTheme} />
+      <LookTabs value={look} onChange={setLook} />
     </footer>
   )
 
@@ -539,44 +540,91 @@ export default function App() {
     )
   }
 
+  const tabs = TABS.filter((t) => !t.admin || me.admin)
+  const current = TABS.find((t) => t.id === tab)
+  const dots = {
+    feed: feedUnread,
+    calls: callsUnread,
+    important: annUnread,
+    reports: repUnread,
+    requests: reqUnread,
+  }
+  const classDot = tabs.some((t) => t.sub && dots[t.id])
+  const clearDot = {
+    feed: setFeedUnread,
+    calls: setCallsUnread,
+    important: setAnnUnread,
+    reports: setRepUnread,
+    requests: setReqUnread,
+  }
+  const openTab = (id) => {
+    // Tapping Chats inside a chat goes back to the list.
+    if (id === 'chats' && tab === 'chats') setChatsKey((k) => k + 1)
+    setTab(id)
+    if (clearDot[id]) {
+      clearDot[id](false)
+      markChatRead(id)
+    }
+  }
+
   return (
-    <div className="page">
+    <div className={inChat ? 'page shell in-chat' : 'page shell'}>
+      {settingsOpen && (
+        <Settings value={look} onChange={setLook} onClose={() => setSettingsOpen(false)} />
+      )}
       <header>
         <div className="header-row">
-          <h1>
-            <img src="/pepper.png" alt="" className="logo" /> Red Peppa
+          {current?.sub && (
+            <button className="icon-btn back-btn sub-back" onClick={() => setTab('class')} aria-label="Back to Class">
+              <Icon name="back" />
+            </button>
+          )}
+          <h1 className={tab === 'chats' ? 'on-chats' : ''}>
+            <span className="logo-wrap">
+              <img src="/pepper.png" alt="" className="logo" />
+            </span>
+            <span className="brand-name">Red Peppa</span>
+            <span className="page-title">
+              {tab !== 'chats'
+                ? current?.label
+                : look.look === 'tiles'
+                  ? `Hi ${me.name.split(' ')[0]}!`
+                  : look.look === 'night'
+                    ? 'Red Peppa'
+                    : 'Chats'}
+            </span>
           </h1>
           <div className="me-chip">
             {online.length > 0 && (
               <span className="online-count" title="Classmates online now">
-                🟢 {online.length} online
+                {online.length} online
               </span>
             )}
-            <span className="avatar small me-avatar">
-              {me.avatar ? (
-                <img src={mediaUrl(me.avatar)} alt="" className="avatar-img" />
-              ) : (
-                me.name[0]?.toUpperCase()
-              )}
-            </span>
-            <span>{me.name}</span>
             <div className="me-menu" ref={menuRef}>
               <button
-                className="link menu-btn"
+                className={`me-btn tone-${toneOf(me.name)}`}
                 onClick={() => setMenuOpen((o) => !o)}
                 aria-label="Account menu"
+                aria-expanded={menuOpen}
               >
-                ⋮
+                <span className="avatar me-avatar">
+                  {me.avatar ? (
+                    <img src={mediaUrl(me.avatar)} alt="" className="avatar-img" />
+                  ) : (
+                    me.name[0]?.toUpperCase()
+                  )}
+                </span>
               </button>
               {menuOpen && (
                 <div className="me-dropdown">
+                  <strong className="me-name">{me.name}</strong>
+                  <button onClick={() => { setMenuOpen(false); setSettingsOpen(true) }}>
+                    <Icon name="palette" size={20} /> Look and colors
+                  </button>
                   <button onClick={() => { setMenuOpen(false); setAvatarPick(true) }}>
-                    📷 Change photo
+                    <Icon name="photo" size={20} /> Change photo
                   </button>
                   <InstallApp className="menu-item" />
-                  <button onClick={() => { setMenuOpen(false); toggleTheme() }}>
-                    {theme === 'dark' ? '☀️ Light mode' : '🌙 Dark mode'}
-                  </button>
                   <button onClick={() => { setMenuOpen(false); logout() }}>
                     Sign out
                   </button>
@@ -588,60 +636,37 @@ export default function App() {
             </div>
           </div>
         </div>
-        <nav className="tabs">
-          {TABS.filter(
-            (t) => (t.id !== 'reports' && t.id !== 'requests') || me?.admin
-          ).map((t) => (
-            <button
-              key={t.id}
-              className={tab === t.id ? 'tab active' : 'tab'}
-              onClick={() => {
-                setTab(t.id)
-                if (t.id === 'important') {
-                  setAnnUnread(false)
-                  markChatRead('important')
-                }
-                if (t.id === 'reports') {
-                  setRepUnread(false)
-                  markChatRead('reports')
-                }
-                if (t.id === 'requests') {
-                  setReqUnread(false)
-                  markChatRead('requests')
-                }
-                if (t.id === 'calls') {
-                  setCallsUnread(false)
-                  markChatRead('calls')
-                }
-                if (t.id === 'feed') {
-                  setFeedUnread(false)
-                  markChatRead('feed')
-                }
-              }}
-            >
-              {t.label}
-              {t.id === 'important' && annUnread && (
-                <span className="tab-dot" />
-              )}
-              {t.id === 'reports' && repUnread && (
-                <span className="tab-dot" />
-              )}
-              {t.id === 'requests' && reqUnread && (
-                <span className="tab-dot" />
-              )}
-              {t.id === 'calls' && callsUnread && <span className="tab-dot" />}
-              {t.id === 'feed' && feedUnread && <span className="tab-dot" />}
-            </button>
-          ))}
-        </nav>
       </header>
+      <nav className="main-nav" aria-label="Main">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            className={
+              'nav-btn' +
+              (t.sub ? ' sub' : '') +
+              (t.id === 'class' ? ' class-btn' : '') +
+              (tab === t.id ? ' active' : '') +
+              (t.id === 'class' && current?.sub ? ' active' : '')
+            }
+            aria-current={tab === t.id ? 'page' : undefined}
+            onClick={() => openTab(t.id)}
+          >
+            <span className="nav-ico">
+              <Icon name={t.icon} size={25} />
+              {(t.id === 'class' ? classDot : dots[t.id]) && <i className="tab-dot" />}
+            </span>
+            <span className="nav-label">{t.label}</span>
+          </button>
+        ))}
+      </nav>
 
       {offline && (
-        <div className="offline-banner">📡 No connection — retrying…</div>
+        <div className="offline-banner">No connection. Trying again…</div>
       )}
       <main className="tab-content" key={tab}>
         {tab === 'chats' && (
           <Chats
+            key={chatsKey}
             me={me}
             onChatRead={markChatRead}
             unread={unreadChats.current}
@@ -649,7 +674,11 @@ export default function App() {
             requestOpen={openChatReq}
             onRequestHandled={() => setOpenChatReq(null)}
             online={online}
+            onInChat={setInChat}
           />
+        )}
+        {tab === 'class' && (
+          <ClassHome items={tabs.filter((t) => t.sub)} dots={dots} onOpen={openTab} />
         )}
         {tab === 'important' && (
           <PostBoard

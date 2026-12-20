@@ -1,3 +1,4 @@
+import Ava from './Ava'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api'
 
@@ -35,13 +36,13 @@ export default function Birthdays() {
         {birthdays?.map((b) => (
           <div key={b.id} className={`post birthday ${b.today ? 'today' : ''}`}>
             <div className="post-header">
-              <span className="avatar small">{b.name[0]?.toUpperCase()}</span>
+              <Ava name={b.name} small />
               <strong>{b.name}</strong>
               <span className="muted small">{fmtBirthday(b.birthday)}</span>
             </div>
             <div className="post-text">
               {b.today
-                ? '🎂 Today! Wish them happy birthday!'
+                ? 'Today! Wish them happy birthday!'
                 : b.days_until === 1
                   ? 'Tomorrow!'
                   : `in ${b.days_until} days`}

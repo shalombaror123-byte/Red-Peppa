@@ -87,3 +87,14 @@ export function fmtDate(ts) {
     minute: '2-digit',
   })
 }
+
+const dayDiff = (ts) => {
+  const a = new Date()
+  const b = new Date(ts * 1000)
+  a.setHours(0, 0, 0, 0)
+  b.setHours(0, 0, 0, 0)
+  return Math.round((a - b) / 86400000)
+}
+
+// Chat list: the time if it was today, otherwise the day.
+export const fmtChatTime = (ts) => (dayDiff(ts) <= 0 ? fmtTime(ts) : fmtDay(ts))

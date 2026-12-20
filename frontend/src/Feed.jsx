@@ -2,23 +2,9 @@ import { useCallback, useRef, useState } from 'react'
 import { api, mediaUrl } from './api'
 import { useVersionPoll } from './poll'
 import { compressImage } from './image'
-import { fmtTime } from './time'
-
-const AVATAR_COLORS = [
-  '#e53935', '#d81b60', '#8e24aa', '#5e35b1', '#3949ab',
-  '#1e88e5', '#00897b', '#43a047', '#f4511e', '#6d4c41',
-]
-const avColor = (name) => {
-  let h = 0
-  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
-  return AVATAR_COLORS[h % AVATAR_COLORS.length]
-}
-
-const Ava = ({ name, avatar }) => (
-  <span className="avatar" style={!avatar ? { background: avColor(name || '?') } : undefined}>
-    {avatar ? <img src={mediaUrl(avatar)} alt="" className="avatar-img" /> : name?.[0]?.toUpperCase() || '?'}
-  </span>
-)
+import { fmtChatTime } from './time'
+import Ava, { toneOf } from './Ava'
+import Icon from './Icon'
 
 /**
  * Social feed: text + photo posts with likes, comments, admin pins,
@@ -153,7 +139,7 @@ export default function Feed({ me, users = [] }) {
     <div className="feed">
       <div className="feed-composer">
         <textarea
-          placeholder="What's happening in class? 🌶️"
+          placeholder="What’s happening in class?"
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={2}
@@ -168,7 +154,7 @@ export default function Feed({ me, users = [] }) {
         )}
         <div className="feed-composer-row">
           <button className="link" onClick={() => fileRef.current?.click()} disabled={busy}>
-            📷 Photo
+            <Icon name="photo" size={22} /> Photo
           </button>
           <button className="primary" onClick={post} disabled={busy || (!text.trim() && !media)}>
             Post
@@ -185,23 +171,23 @@ export default function Feed({ me, users = [] }) {
           const open = commentsFor === p.id
           const author = userMap[p.author]
           return (
-            <div key={p.id} className={p.pinned ? 'feed-post pinned' : 'feed-post'}>
+            <div key={p.id} className={`feed-post tone-${toneOf(p.author_name)}${p.pinned ? ' pinned' : ''}`}>
               <div className="feed-head">
                 <Ava name={p.author_name} avatar={author?.avatar} />
                 <span className="feed-who">
                   <strong>{p.author_name}</strong>
-                  <small className="muted">{fmtTime(p.ts)}</small>
+                  <small className="muted">{fmtChatTime(p.ts)}</small>
                 </span>
-                {p.pinned && <span className="chat-flag">📌</span>}
+                {p.pinned && <span className="chat-flag pinned-tag"><Icon name="pin" size={16} /> Pinned</span>}
                 <span className="feed-menu">
                   {me.admin && (
                     <button className="link" onClick={() => pin(p)}>
-                      {p.pinned ? 'Unpin' : '📌 Pin'}
+                      {p.pinned ? 'Unpin' : 'Pin'}
                     </button>
                   )}
                   {(p.author === me.id || me.admin) && (
-                    <button className="link danger" onClick={() => remove(p)}>
-                      🗑
+                    <button className="link danger" onClick={() => remove(p)} aria-label="Delete post">
+                      <Icon name="trash" size={20} />
                     </button>
                   )}
                 </span>
@@ -213,24 +199,26 @@ export default function Feed({ me, users = [] }) {
               <div className="feed-actions">
                 <button
                   className={liked ? 'feed-act liked' : 'feed-act'}
+                  aria-label="Like"
                   onClick={() => like(p)}
                 >
-                  {liked ? '❤️' : '🤍'} {(p.likes || []).length || ''}
+                  <Icon name="heart" size={22} /> {(p.likes || []).length || ''}
                 </button>
                 <button
                   className="feed-act"
+                  aria-label="Comments"
                   onClick={() => setCommentsFor(open ? null : p.id)}
                 >
-                  💬 {(p.comments || []).length || ''}
+                  <Icon name="chat" size={22} /> {(p.comments || []).length || ''}
                 </button>
                 <button className="feed-act" onClick={() => setShareFor(shareFor === p.id ? null : p.id)}>
-                  ↗ Share
+                  <Icon name="share" size={22} /> Share
                 </button>
               </div>
               {shareFor === p.id && (
                 <div className="share-menu">
                   <button onClick={() => share(p, { id: 'group', name: 'Class Group' })}>
-                    👥 Class Group
+                    Class Group
                   </button>
                   {(users || [])
                     .filter((u) => u.id !== me.id)
@@ -248,7 +236,7 @@ export default function Feed({ me, users = [] }) {
                       <Ava name={c.name} avatar={userMap[c.user]?.avatar} />
                       <span className="comment-body">
                         <strong>{c.name}</strong> {c.text}
-                        <small className="muted"> · {fmtTime(c.ts)}</small>
+                        <small className="muted"> · {fmtChatTime(c.ts)}</small>
                       </span>
                     </div>
                   ))}
@@ -271,7 +259,7 @@ export default function Feed({ me, users = [] }) {
         {posts && posts.length === 0 && (
           <div className="feed-empty">
             <img src="/pepper.png" alt="" className="no-chat-logo" />
-            <p className="muted">Nothing here yet — be the first to post! 🌶️</p>
+            <p className="muted">Nothing here yet — be the first to post!</p>
           </div>
         )}
         {!posts && !error && (

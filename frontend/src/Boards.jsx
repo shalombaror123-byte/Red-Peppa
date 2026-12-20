@@ -1,3 +1,4 @@
+import Ava from './Ava'
 import { useCallback, useState } from 'react'
 import { fmtDate } from './time'
 import { useVersionPoll } from './poll'
@@ -77,9 +78,7 @@ export function PostBoard({
         {items?.map((item) => (
           <div key={item.id} className="post">
             <div className="post-header">
-              <span className="avatar small">
-                {item.author_name?.[0]?.toUpperCase() || '?'}
-              </span>
+              <Ava name={item.author_name} small />
               <strong>{item.author_name}</strong>
               {item.subject && <span className="subject-chip">{item.subject}</span>}
               <span className="muted small">{fmtDate(item.ts)}</span>

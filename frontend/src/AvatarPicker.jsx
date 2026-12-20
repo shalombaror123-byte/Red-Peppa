@@ -66,10 +66,10 @@ export default function AvatarPicker({ me, onPicked, onDone }) {
           disabled={busy}
           onClick={() => fileRef.current?.click()}
         >
-          {busy ? 'Saving…' : '📷 Upload your own'}
+          {busy ? 'Saving…' : 'Upload your own'}
         </button>
         <button className="link" onClick={onDone}>
-          cancel
+          Cancel
         </button>
         <input
           ref={fileRef}

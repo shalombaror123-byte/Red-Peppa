@@ -1,3 +1,4 @@
+import Ava from './Ava'
 import { useRef, useState } from 'react'
 import { api, mediaUrl } from './api'
 import PasswordInput from './PasswordInput'
@@ -86,7 +87,7 @@ function EditRow({ me, onDone, onMeUpdate }) {
         disabled={busy}
         onClick={() => avatarRef.current?.click()}
       >
-        {avatar ? '✅ Photo chosen — tap to change' : '📷 Add profile photo'}
+        {avatar ? 'Photo chosen. Tap to change' : 'Add profile photo'}
       </button>
       {avatar && (
         <span className="avatar small">
@@ -147,14 +148,7 @@ export default function Directory({ me, users, onRefresh, onMeUpdate, online = [
           {users?.map((u) => (
             <tr key={u.id} className={u.id === me.id ? 'me-row' : ''}>
               <td>
-                <span className="avatar small">
-                  {u.avatar ? (
-                    <img src={mediaUrl(u.avatar)} alt="" className="avatar-img" />
-                  ) : (
-                    u.name[0]?.toUpperCase()
-                  )}
-                  {online.includes(u.id) && <i className="on-dot" />}
-                </span>{' '}
+                <Ava name={u.name} avatar={u.avatar} small on={online.includes(u.id)} />{' '}
                 {u.name}
                 {u.id === me.id && <span className="muted"> (you)</span>}
               </td>
@@ -177,7 +171,7 @@ export default function Directory({ me, users, onRefresh, onMeUpdate, online = [
                     disabled={removing === u.id}
                     onClick={() => removeUser(u)}
                   >
-                    {removing === u.id ? '…' : '🗑'}
+                    {removing === u.id ? '…' : 'Remove'}
                   </button>
                 )}
               </td>

@@ -32,7 +32,7 @@ export default function InstallApp({ className = 'btn ghost' }) {
         setEvt(null)
       }}
     >
-      📲 Install app
+      Install app
     </button>
   )
 }

@@ -1,3 +1,4 @@
+import Icon from './Icon'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, mediaUrl } from './api'
 import { fmtTime } from './time'
@@ -95,7 +96,7 @@ export default function AI({ me }) {
   return (
     <div className="ai-chat">
       <div className="ai-head">
-        <span className="avatar ai-avatar">🤖</span>
+        <span className="avatar ai-avatar"><Icon name="ai" size={22} /></span>
         <span className="ai-head-text">
           <strong>Red Peppa AI</strong>
           <small className="muted">
@@ -103,7 +104,7 @@ export default function AI({ me }) {
           </small>
         </span>
         <button className="link" onClick={newChat}>
-          ↺ New chat
+          New chat
         </button>
       </div>
 
@@ -111,7 +112,7 @@ export default function AI({ me }) {
         {messages && messages.length === 0 && !thinking && (
           <div className="ai-empty">
             <img src="/pepper.png" alt="" className="no-chat-logo" />
-            <h3>Hey {me.name.split(' ')[0]}! I'm Red Peppa AI 🌶️</h3>
+            <h3>Hey {me.name.split(' ')[0]}! I’m Red Peppa AI</h3>
             <p className="muted">
               Ask me anything — homework help, explanations, ideas…
             </p>
@@ -135,7 +136,7 @@ export default function AI({ me }) {
             key={i}
             className={m.role === 'user' ? 'msg-row mine' : 'msg-row'}
           >
-            {m.role !== 'user' && <span className="avatar ai-avatar sm">🤖</span>}
+            {m.role !== 'user' && <span className="avatar ai-avatar sm"><Icon name="ai" size={18} /></span>}
             <div className={m.role === 'user' ? 'bubble mine' : 'bubble'}>
               {m.image && (
                 <img
@@ -153,7 +154,7 @@ export default function AI({ me }) {
         ))}
         {thinking && (
           <div className="msg-row">
-            <span className="avatar ai-avatar sm">🤖</span>
+            <span className="avatar ai-avatar sm"><Icon name="ai" size={18} /></span>
             <div className="bubble">
               <span className="tdots">
                 <i />
@@ -174,7 +175,7 @@ export default function AI({ me }) {
           title={imgMode ? 'Image mode on — describe a picture' : 'Switch to image generation'}
           onClick={() => setImgMode((v) => !v)}
         >
-          🎨
+          <Icon name="palette" />
         </button>
         <input
           placeholder={
@@ -182,10 +183,10 @@ export default function AI({ me }) {
           }
           value={text}
           onChange={(e) => setText(e.target.value)}
-          autoFocus
+          autoFocus={window.innerWidth >= 880}
         />
         <button className="primary" type="submit" disabled={thinking || !text.trim()}>
-          {imgMode ? '🎨 Draw' : 'Send'}
+          {imgMode ? 'Draw' : 'Send'}
         </button>
       </form>
     </div>
