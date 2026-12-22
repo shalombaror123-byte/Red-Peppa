@@ -496,3 +496,16 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--red); outline-o
 [data-look] .avatar-opt:hover { box-shadow: none; }
 [data-look] .avatar-opt.picked { box-shadow: none; }
 [data-look] .chat-menu { z-index: 60; }
+
+/* ---------- get the app ---------- */
+.app-banner { order: -1; flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; background: var(--surface); color: var(--ink); }
+.app-banner .logo-wrap { width: 36px; height: 36px; }
+.app-banner-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.app-banner-text strong { font-size: 1rem; }
+.app-banner-text small { font-size: 0.85rem; color: var(--muted); }
+[data-look] .app-banner .primary { min-height: 40px; padding: 0 16px; border-radius: 20px; }
+.no-flex-gap .app-banner > * + * { margin-left: 10px; }
+.get-app ol { margin: 0; padding-left: 22px; line-height: 1.6; font-size: 1rem; }
+.get-app p { margin: 0; line-height: 1.45; }
+[data-look] .get-app-dl { display: flex; align-items: center; justify-content: center; text-decoration: none; color: var(--on-accent); }
+@media (min-width: 880px) { .shell > .app-banner { display: none; } }

@@ -3,7 +3,7 @@ import { api } from './api'
 import PasswordInput from './PasswordInput'
 import { formatBirthdayInput } from './time'
 
-import InstallApp from './InstallApp'
+import { AppBanner, GetAppDialog } from './GetApp'
 
 export default function Login({ users, error, onLogin, onRefresh, footer }) {
   const [mode, setMode] = useState('join') // 'login' | 'join'
@@ -71,14 +71,17 @@ export default function Login({ users, error, onLogin, onRefresh, footer }) {
     }
   }
 
+  const [getApp, setGetApp] = useState(false)
+
   return (
     <div className="page login-page">
+      <AppBanner onOpen={() => setGetApp(true)} />
+      {getApp && <GetAppDialog onClose={() => setGetApp(false)} />}
       <div className="login-main">
         <div className="login-brand">
           <span className="logo-wrap big"><img src="/pepper.png" alt="" /></span>
           <h1>Red Peppa</h1>
           <p className="muted">The class chat — log in or join your class.</p>
-          <InstallApp />
         </div>
 
         <div className="login-auth">

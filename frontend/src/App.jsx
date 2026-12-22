@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, mediaUrl, urlB64ToUint8 } from './api'
 import { useVersionPoll } from './poll'
 import AvatarPicker from './AvatarPicker'
-import InstallApp from './InstallApp'
+import { AppBanner, GetAppDialog, inApp } from './GetApp'
 import Login from './Login'
 import Chats from './Chats'
 import Directory from './Directory'
@@ -82,6 +82,7 @@ export default function App() {
   const [error, setError] = useState(null)
   const [look, setLook] = useState(loadLook)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [getApp, setGetApp] = useState(false)
   const [inChat, setInChat] = useState(false)
   const [chatsKey, setChatsKey] = useState(0)
 
@@ -572,6 +573,8 @@ export default function App() {
       {settingsOpen && (
         <Settings value={look} onChange={setLook} onClose={() => setSettingsOpen(false)} />
       )}
+      {getApp && <GetAppDialog onClose={() => setGetApp(false)} />}
+      {!inChat && <AppBanner onOpen={() => setGetApp(true)} />}
       <header>
         <div className="header-row">
           {current?.sub && (
@@ -624,7 +627,11 @@ export default function App() {
                   <button onClick={() => { setMenuOpen(false); setAvatarPick(true) }}>
                     <Icon name="photo" size={20} /> Change photo
                   </button>
-                  <InstallApp className="menu-item" />
+                  {!inApp && (
+                    <button onClick={() => { setMenuOpen(false); setGetApp(true) }}>
+                      <Icon name="phone" size={20} /> Get the app
+                    </button>
+                  )}
                   <button onClick={() => { setMenuOpen(false); logout() }}>
                     Sign out
                   </button>
